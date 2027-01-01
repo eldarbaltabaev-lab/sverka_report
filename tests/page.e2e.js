@@ -238,6 +238,31 @@ const t = (n, c, x) => {
       const q = w2.getWorksheet('03.12'),
         q3 = q.getRow(3);
       t('и в Excel: завтрак пустой, приёмов два, в заголовке пояснение', q3.getCell(8).value === null && q3.getCell(9).value === null && q3.getCell(7).value === 2 && q3.getCell(10).value === '12:53:39' && /завтрак: нет в нашем отчёте, не сравнивается/.test(q.getCell('A1').value), [q.getCell('A1').value, q3.values]);
+      /* имя записано по-разному: один такой человек и один по-настоящему пропавший */
+      await p.click('[data-clear="own"]');
+      await p.click('[data-clear="site"]');
+      await p.setInputFiles('#f-own', [F.own(8, F.PEOPLE)]);
+      await wait(p);
+      await p.setInputFiles('#f-site', [F.site([[8, [['Aydar Testov', ...F.PEOPLE[0].slice(1)], ...F.PEOPLE.slice(2)]]])]);
+      await p.waitForSelector('.twin');
+      await p.waitForTimeout(900);
+      const tw = [await txt(p, '.twin'), await txt(p, '.sum'), await txt(p, '#body .box > .sc'), await p.locator('#notes .twins').textContent()];
+      t('имя записано по-разному: отдельный список, в пропавших и в сумме человека нет', /по-разному: 1\. Это не пропавшие/.test(tw[0]) && /Aidar Testov Aydar Testov/.test(tw[0]) && /^1 человек пропал 1 пропаж/.test(tw[1]) && /Ivan Primerov/.test(tw[2]) && !/Aidar/.test(tw[2]) && /у нас Aidar Testov, в выгрузке Aydar Testov: 08\.12/.test(tw[3]) && !/нет в нашем отчёте: 1/.test(await txt(p, '#body')), tw);
+      if (SHOT) await p.screenshot({ path: SHOT + 'twin.png', fullPage: true });
+      const [d4] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
+        w4 = new EJ.Workbook();
+      await d4.saveAs(f);
+      await w4.xlsx.load(fs.readFileSync(f));
+      fs.unlinkSync(f);
+      const v4 = (n) => {
+        const o = [];
+        w4.getWorksheet(n).eachRow((r) => o.push(r.values.map((v) => v?.result ?? v?.text ?? v ?? '').join('|')));
+        return o;
+      };
+      const [all4, s4] = [v4('08.12'), v4('Сводная')],
+        tot = all4.findIndex((r) => /\|Total\|/.test(r)),
+        who = all4.findIndex((r) => /Aidar Testov/.test(r));
+      t('и в Excel: после Total, в отдельном списке, без своей суммы', tot > 0 && who > tot && all4.filter((r) => /\|Total\|/.test(r)).length === 1 && /В выгрузке имя «Aydar Testov»/.test(all4[who]) && s4.filter((r) => /Aidar Testov/.test(r)).length === 1 && s4.some((r) => /Aidar Testov\|Aydar Testov/.test(r)) && s4.some((r) => /Не хватает людей\|.*\|1$/.test(r)), [all4, s4]);
       /* воскресный ужин в столбце «STEAK» и незнакомый столбец */
       await p.click('[data-clear="own"]');
       await p.click('[data-clear="site"]');

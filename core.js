@@ -335,6 +335,21 @@
     return t(a) === t(b);
   };
   /* days: {день: наш файл}, exp: файлы выгрузки → по дням: кого нет */
+  /* сколько букв надо поменять, вставить или убрать, чтобы из одного имени вышло другое */
+  const letters = (a, b) => {
+    let p = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const q = [i];
+      for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1]));
+      p = q;
+    }
+    return p[b.length];
+  };
+  /* похожие имена: отличие в 1–2 буквы, у совсем коротких — в одну */
+  const near = (a, b) => {
+    const n = letters(a, b);
+    return n <= Math.min(2, Math.floor(Math.min(a.length, b.length) / 4)) ? n : 0;
+  };
   const compare = (days, exp) => {
     const E = exp.flatMap((f) => f.rows),
       noDate = E.filter((p) => !p.day),
@@ -357,23 +372,39 @@
         /* в выгрузке у человека только приёмы, которых в нашем отчёте нет: за этот день он не считается */
         hush = new Set([...B].filter(([k, L]) => !A.has(k) && L.some((p) => off.some((m) => p[m])) && !L.some((p) => on.some((m) => p[m]))).map(([k]) => k)),
         sign = (p) => on.map((m) => p[m]).join('|'),
-        extra = [...B.keys()].filter((k) => !A.has(k) && !hush.has(k)).map((k) => ({ ...B.get(k)[0], why: f.side?.get(k) || '' })),
+        alone = [...B.keys()].filter((k) => !A.has(k) && !hush.has(k)),
         free = new Map();
-      extra.forEach((p) => on.some((m) => p[m]) && free.set(sign(p), p));
-      const lost = [],
-        part = [];
+      alone.forEach((k) => B.get(k).forEach((p) => on.some((m) => p[m]) && (free.get(sign(p)) || free.set(sign(p), []).get(sign(p))).push(p)));
+      /* имя записано по-разному: время всех приёмов совпало до секунды и имя отличается на 1–2 буквы. Это один человек, пропавшим не считаем.
+         Если подходят двое, не гадаем: человек остаётся в пропавших с подсказкой */
+      const pair = new Map(),
+        taken = {};
       for (const [k, L] of A) {
-        const M = B.get(k);
+        if (B.has(k)) continue;
+        const c = new Map();
+        L.forEach((p) => on.some((m) => /\d:\d\d:\d\d/.test(p[m])) && (free.get(sign(p)) || []).forEach((e) => near(k, e.k) && c.set(e.k, near(k, e.k))));
+        const [x, y] = [...c].sort((a, b) => a[1] - b[1]);
+        if (x && (!y || x[1] < y[1])) (pair.set(k, x[0]), (taken[x[0]] = (taken[x[0]] || 0) + 1));
+      }
+      for (const [k, e] of pair) if (taken[e] > 1) pair.delete(k);
+      const found = new Set(pair.values()),
+        extra = alone.filter((k) => !found.has(k)).map((k) => ({ ...B.get(k)[0], why: f.side?.get(k) || '' })),
+        lost = [],
+        part = [],
+        twin = [];
+      for (const [k, L] of A) {
+        const M = B.get(k) || B.get(pair.get(k));
+        if (pair.has(k)) twin.push({ ...L[0], as: M[0].nm });
         if (!M) {
           /* подсказка, на поиск не влияет: в выгрузке есть человек с другим именем и точно тем же временем приёмов */
-          L.forEach((p) => lost.push({ ...p, like: free.get(sign(p))?.nm || '' }));
+          L.forEach((p) => lost.push({ ...p, like: (free.get(sign(p)) || []).find((e) => !found.has(e.k))?.nm || '' }));
           continue;
         }
         const gone = on.filter((m) => L.some((p) => p[m]) && !M.some((p) => p[m]));
         if (gone.length) part.push({ ...L[0], b: '', l: '', d: '', ...Object.fromEntries(gone.map((m) => [m, L.find((p) => p[m])[m]])), stray: [...new Set(M.flatMap((p) => p.stray || []))] });
       }
       const s = (X2) => MEALS.reduce((a, [m]) => ((a[m] = X2.filter((p) => p[m]).length), (a.n += a[m]), a), { n: 0 });
-      out.push({ d, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
+      out.push({ d, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();
     /* по людям: кто пропадает и в какие дни */
@@ -382,6 +413,12 @@
       const e = P.get(p.k) || P.set(p.k, { k: p.k, nm: p.nm, o: p.o, dep: p.dep, c: p.c, days: [], n: 0 }).get(p.k);
       if (!e.days.includes(x.d)) e.days.push(x.d);
       e.n += MEALS.filter(([m]) => p[m]).length;
+    }));
+    /* у кого имя записано по-разному и в какие дни */
+    const W = new Map();
+    out.forEach((x) => x.twin?.forEach((p) => {
+      const k = p.k + '|' + key(p.as);
+      (W.get(k) || W.set(k, { nm: p.nm, as: p.as, o: p.o, c: p.c, days: [] }).get(k)).days.push(x.d);
     }));
     /* ate — дни, когда человек есть в нашем отчёте, of — сколько их, run — сколько дней подряд пропадал */
     const eaten = new Map();
@@ -407,7 +444,7 @@
       MEALS.forEach(([m]) => p[m] && (e[m]++, e.n++));
     }));
     const firms = [...K.values()].map((e) => ({ ...e, who: e.who.size })).sort((a, b) => b.who - a.who || b.rec - a.rec || a.o.localeCompare(b.o));
-    return { days: out, firms, people: [...P.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), noFile, noDate: one ? [] : noDate };
+    return { days: out, twins: [...W.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), firms, people: [...P.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), noFile, noDate: one ? [] : noDate };
   };
   return { read, ours, compare, cover, batch, same, key, iso, dmy, MEALS, NAMES, EARLY, OFTEN };
 });

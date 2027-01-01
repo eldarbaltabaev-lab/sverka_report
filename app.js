@@ -248,6 +248,7 @@
         odd = mine.filter((o) => o.odd.length);
       if (steak.length) h.push(`<div class="note inf steak"><b>Ужином считается столбец</b> ${[...new Set(steak.flatMap((o) => o.steak))].map((n) => `«${esc(n)}»`).join(', ')}: ${Export.runs(steak.map((o) => o.day))}.</div>`);
       if (odd.length) h.push(`<div class="note odd"><details open><summary>В нашем отчёте есть столбцы со временем, которых сайт не знает. Они не учтены</summary>${ul(odd.map((o) => `${short(o.day)}: ${o.odd.map((c) => `столбец ${esc(c.col)}, времён ${c.n}`).join('; ')}`), 31)}</details></div>`);
+      if (R.twins.length) h.push(`<div class="note inf twins"><details><summary>Имя записано по-разному: ${people(R.twins.length)}. Время совпало до секунды, поэтому в пропавших их нет</summary>${ul(R.twins.map((p) => `у нас ${esc(p.nm)}, в выгрузке ${esc(p.as)}: ${Export.runs(p.days)}`), 60)}</details></div>`);
       /* почему приём не сравнивается: столбца нет совсем или он есть, но времени в нём нет ни у кого */
       const offs = MEALS.flatMap(([m]) => [false, true].map((col) => [m, col, R.days.filter((x) => x.off?.includes(m) && S.own[x.d].has.includes(m) === col).map((x) => x.d)])).filter(([, , D]) => D.length);
       if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что их нет на первом листе нашего отчёта: ${offs.map(([m, col, D]) => `${Core.NAMES[m]} ${Export.runs(D)} (${col ? 'столбец есть, но времени в нём нет' : 'столбца нет'})`).join('; ')}.</div>`);
@@ -259,16 +260,26 @@
   /* ── результат ── */
   const cell = (v) => `<td class="t">${v ? esc(v) : '<span class="no-t">—</span>'}</td>`,
     meals = (p) => MEALS.filter(([m]) => p[m]).length;
-  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${p.src ? `<small>с листа «${esc(p.src)}»</small>` : ''}${p.stray?.length && !like ? `<small class="like">в выгрузке в Out of time: ${p.stray.join(', ')}</small>` : ''}${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это он.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
+  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${p.src ? `<small>с листа «${esc(p.src)}»</small>` : ''}${p.stray?.length && !like ? `<small class="like">в выгрузке в Out of time: ${p.stray.join(', ')}</small>` : ''}${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это один человек.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
   const HEAD = '<tr><th class="n">№</th><th>ФИО</th><th>Компания</th><th>Департамент</th><th>Кост-код</th><th>Завтрак</th><th>Обед</th><th>Ужин</th><th class="n">Приёмов</th></tr>';
+  /* имя, в котором выделены буквы, отличающиеся от другого имени */
+  const mark = (a, b) => {
+    let i = 0,
+      j = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    return `${esc(a.slice(0, i))}${i < a.length - j ? `<mark>${esc(a.slice(i, a.length - j))}</mark>` : ''}${esc(a.slice(a.length - j))}`;
+  };
+  const twins = (L) => `<details class="twin" open><summary>Имя записано по-разному: ${L.length}. Это не пропавшие</summary><div class="sc"><table><tr><th class="n">№</th><th>У нас</th><th>В выгрузке</th><th>Компания</th><th>Кост-код</th><th>Завтрак</th><th>Обед</th><th>Ужин</th></tr>${L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${mark(p.nm, p.as)}</b></td><td><b>${mark(p.as, p.nm)}</b></td><td>${esc(p.o)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}</tr>`).join('')}</table></div></details>`;
   const hit = (p) => !S.q || key(p.nm + ' ' + p.o + ' ' + p.c).includes(key(S.q));
   function dayBox(x) {
     const L = x.lost.filter(hit),
+      T = x.twin.filter((p) => hit(p) || hit({ ...p, nm: p.as })),
       E = x.extra;
-    if (S.q && !L.length) return '';
+    if (S.q && !L.length && !T.length) return '';
     return `<article class="box"><header><h2>${long(x.d)}</h2><p>${x.lost.length ? 'пропало: ' + people(x.lost.length) : 'все на месте'}. В нашем отчёте ${x.a}, в выгрузке ${x.b}${E.length ? `, из них лишних ${E.length}` : ''}${x.off.length ? `. Не сравнивается: ${x.off.map((m) => Core.NAMES[m]).join(', ')}` : ''}</p></header>${
       L.length ? `<div class="sc"><table>${HEAD}${rows(L, true)}${S.q ? '' : `<tr class="tot"><td></td><td colspan="4">Всего</td>${MEALS.map(([m]) => `<td>${x.sum[m]}</td>`).join('')}<td class="n">${x.sum.n}</td></tr>`}</table></div>` : ''
-    }${x.part.length && !S.q ? `<details open><summary>Человек в выгрузке есть, но пропал приём пищи: ${x.part.length}</summary><div class="sc"><table>${HEAD}${rows(x.part)}</table></div></details>` : ''}${
+    }${T.length ? twins(T) : ''}${x.part.length && !S.q ? `<details open><summary>Человек в выгрузке есть, но пропал приём пищи: ${x.part.length}</summary><div class="sc"><table>${HEAD}${rows(x.part)}</table></div></details>` : ''}${
       E.length && !S.q ? `<details><summary>Есть в выгрузке, но нет в нашем отчёте: ${E.length}</summary><ul>${E.map((p) => `<li>${esc(p.nm)}, ${esc(p.o)}${p.why ? `. У нас на листе «${esc(p.why)}»` : ''}</li>`).join('')}</ul></details>` : ''
     }</article>`;
   }
@@ -285,7 +296,7 @@
       const top = Math.max(...L.map((e) => e.rec));
       return L.length ? `<article class="box"><header><h2>Из каких компаний</h2><p>Полоса показывает число пропаж за все дни</p></header><div class="sc"><table><tr><th class="n">№</th><th>Компания</th><th class="n">Людей</th><th class="n">Пропаж за все дни</th><th class="n">Завтрак</th><th class="n">Обед</th><th class="n">Ужин</th><th class="n">Приёмов</th></tr>${L.map((e, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(e.o)}</b><span class="meter" style="--h:${e.rec / top}"></span></td><td class="n"><b>${e.who}</b></td>${[e.rec, e.b, e.l, e.d, e.n].map((v) => `<td class="n">${v}</td>`).join('')}</tr>`).join('')}</table></div></article>` : `<div class="note inf">${S.q ? 'Ничего не найдено' : 'Пропавших нет'}</div>`;
     }
-    const D = S.day ? C.filter((x) => x.d === S.day) : C.filter((x) => x.lost.length || x.part.length);
+    const D = S.day ? C.filter((x) => x.d === S.day) : C.filter((x) => x.lost.length || x.part.length || x.twin.length);
     return D.map(dayBox).join('') || (S.q ? '<div class="note inf">Никого не найдено</div>' : '');
   }
   /* fresh — новый расчёт: столбики растут, числа набегают. При нажатии на день или вкладку меняется только таблица */

@@ -45,7 +45,7 @@ window.Export = (() => {
 
   /* таблица людей за день; столбцы B–M стоят так же, как в ручной сверке */
   const HD = ['№', 'ФИО', 'Компания', 'Департамент', 'Кост-код', 'Дата', 'Приёмов', 'Завтрак', '', 'Обед', '', 'Ужин', ''];
-  const table = (ws, r, L, x, like) => {
+  const table = (ws, r, L, x, like, sums = true) => {
     head(ws, r, like ? [...HD, 'Примечание'] : HD);
     [8, 10, 12].forEach((c) => ws.mergeCells(r, c, r, c + 1));
     L.forEach((p, i) => {
@@ -64,9 +64,10 @@ window.Export = (() => {
         c(8 + j * 2, p[m] || null, { al: 'center' });
         c(9 + j * 2, p[m] ? 1 : x.off?.includes(m) ? null : 0, { al: 'center', color: p[m] ? C.ink : C.mu });
       });
-      if (like) c(14, [p.src && `С листа «${p.src}»`, p.like && `В выгрузке в то же время есть «${p.like}»`, p.stray?.length && !x.lost.includes(p) && `В выгрузке в Out of time: ${p.stray.join(', ')}`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
+      if (like) c(14, [p.as && `В выгрузке имя «${p.as}»`, p.src && `С листа «${p.src}»`, p.like && `В выгрузке в то же время есть «${p.like}»`, p.stray?.length && !x.lost.includes(p) && `В выгрузке в Out of time: ${p.stray.join(', ')}`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
       ws.getRow(q).height = 19;
     });
+    if (!sums) return r;
     r++;
     const a = r - L.length,
       sum = (col, v) => ({ formula: `SUM(${col}${a}:${col}${r - 1})`, result: v });
@@ -147,6 +148,17 @@ window.Export = (() => {
       ws.getRow(r).height = Math.max(19, Math.ceil(w / 56) * 16 + 3);
     });
     if (R.people.length) total(++r, 'Всего', from, { E: rec, H: eat('n') });
+    /* имя записано по-разному: в сумму пропавших не входят */
+    if (R.twins.length) {
+      r += 2;
+      part(r++, `Имя записано по-разному: ${R.twins.length}. Время совпало до секунды, это не пропавшие, в сумму не входят`);
+      head(ws, r, ['№', 'У нас', 'В выгрузке', 'Кост-код', 'Дней', 'Компания', '', '', '', 'В какие дни']);
+      ws.mergeCells(r, 6, r, 9);
+      R.twins.forEach((p, i) => {
+        line(++r, [i + 1, p.nm, p.as, p.c, p.days.length, p.o, null, null, null, runs(p.days)], { at: { 1: { bold: true }, 2: { bold: true, al: 'left' }, 5: { al: 'left' } } });
+        ws.mergeCells(r, 6, r, 9);
+      });
+    }
     /* дни */
     r += 2;
     part(r++, 'По дням. Нажмите на дату, чтобы открыть лист дня');
@@ -157,17 +169,22 @@ window.Export = (() => {
       .forEach((x, i) => {
         r++;
         if (x.skip || x.noFile) return line(r, [i + 1, dmy(x.d), x.skip ? 'Выгрузка не охватывает этот день' : 'Нет нашего отчёта за этот день', x.skip ? x.a : null, null, null, null, null, null, null], { color: C.mu });
-        line(r, [i + 1, { text: dmy(x.d), hyperlink: `#'${tab(x.d)}'!A1` }, [x.whole ? 'В выгрузке нет всего дня' : x.part.length ? `Ещё у ${x.part.length} нет части приёмов` : '', offText(x)].filter(Boolean).join('. ') || null, x.a, x.b, x.lost.length, x.sum.b, x.sum.l, x.sum.d, x.extra.length], { at: { 1: { link: true, bold: true, color: C.dark }, 5: x.lost.length ? { bold: true, color: C.bad, bg: C.bads } : {} } });
+        line(r, [i + 1, { text: dmy(x.d), hyperlink: `#'${tab(x.d)}'!A1` }, [x.whole ? 'В выгрузке нет всего дня' : x.part.length ? `Ещё у ${x.part.length} нет части приёмов` : '', x.twin.length ? `Имя записано по-разному: ${x.twin.length}` : '', offText(x)].filter(Boolean).join('. ') || null, x.a, x.b, x.lost.length, x.sum.b, x.sum.l, x.sum.d, x.extra.length], { at: { 1: { link: true, bold: true, color: C.dark }, 5: x.lost.length ? { bold: true, color: C.bad, bg: C.bads } : {} } });
       });
     total(++r, 'Всего', from, { F: rec, G: eat('b'), H: eat('l'), I: eat('d'), J: cmp.reduce((a, x) => a + x.extra.length, 0) });
     /* по дням */
     for (const x of cmp) {
       const like = x.lost.some((p) => p.like || p.src),
         tail = x.part.some((p) => p.stray?.length),
-        wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, 11, 4, 11, 4, 11, 4, ...(like || tail ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
+        two = x.twin.length,
+        wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, 11, 4, 11, 4, 11, 4, ...(like || tail || two ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
       title(wd, 1, 13, (x.lost.length ? `${long(x.d)}: в выгрузке нет ${x.lost.length % 10 === 1 && x.lost.length % 100 !== 11 ? x.lost.length + ' человека' : x.lost.length + ' человек'}` : `${long(x.d)}: все люди на месте`) + (offText(x) ? `. ${offText(x)}` : ''), x.lost.length ? C.bad : C.dark);
       let q = 2;
       if (x.lost.length) q = table(wd, 2, x.lost, x, like) + 2;
+      if (two) {
+        title(wd, q, 13, `Имя записано по-разному: ${two}. Это не пропавшие, в сумму не входят`);
+        q = table(wd, q + 1, x.twin, x, true, false) + 2;
+      }
       if (x.part.length) {
         title(wd, q, 13, `Человек в выгрузке есть, но пропал приём пищи: ${x.part.length}`);
         table(wd, q + 1, x.part, x, tail);

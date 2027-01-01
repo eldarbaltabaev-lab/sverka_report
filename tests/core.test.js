@@ -33,7 +33,22 @@ const [a, b, c] = F.PEOPLE;
 t('регистр, лишние пробелы и запятая в имени не мешают', !cmp([a, b], [[' ' + a[0].toUpperCase().replace(' ', '  '), ...a.slice(1)], [b[0].replace(' ', ', '), ...b.slice(1)]]).lost.length);
 t('ищем только по имени: другая компания и пустой кост-код не мешают', !cmp([a, b], [[a[0], 'DRUGAYA', a[2], '', ...a.slice(4)], b]).lost.length);
 let x = cmp([a, b], [['Aydar Testof', ...a.slice(1)], b]);
-t('другое имя: человек в списке пропавших, рядом подсказка по времени', x.lost.length === 1 && x.lost[0].like === 'Aydar Testof', x.lost);
+t('имя отличается на 2 буквы, время то же: не пропавший, а отдельный список', !x.lost.length && !x.extra.length && !x.part.length && x.sum.n === 0 && x.twin.length === 1 && x.twin[0].nm === a[0] && x.twin[0].as === 'Aydar Testof', x);
+x = cmp([a, b], [['Marat Drugoy', ...a.slice(1)], b]);
+t('совсем другое имя в то же время: человек в пропавших, рядом подсказка', x.lost.length === 1 && x.lost[0].like === 'Marat Drugoy' && !x.twin.length && x.extra.length === 1, x);
+x = cmp([a, b], [['Aydar Testof', ...a.slice(1, 4), '06:06:06', ...a.slice(5)], b]);
+t('имя похоже, но время другое: это два человека', x.lost.length === 1 && !x.lost[0].like && !x.twin.length && x.extra.length === 1, x);
+x = cmp([a, b], [['Aidar Testova', ...a.slice(1)], ['Aidar Testovb', ...a.slice(1)], b]);
+t('подходят двое: не гадаем, человек остаётся в пропавших', x.lost.length === 1 && x.lost[0].like && !x.twin.length && x.extra.length === 2, x);
+x = cmp([a, ['Aidar Testoff', ...a.slice(1)], b], [['Aidar Testof', ...a.slice(1)], b]);
+t('на одну запись выгрузки двое наших: никого не списываем', x.lost.length === 2 && !x.twin.length && x.extra.length === 1, x);
+x = cmp([a, ['Aydar Testof', ...a.slice(1, 4), '06:06:06', ...a.slice(5)], b], [['Aydar Testof', ...a.slice(1, 4), '06:06:06', ...a.slice(5)], b]);
+t('похожий человек сам есть в нашем отчёте: пропавший остаётся пропавшим', x.lost.length === 1 && x.lost[0].nm === a[0] && !x.twin.length, x);
+{
+  const own2 = (d) => own(F.own(d, [a, b])),
+    W = C.compare({ '2026-12-05': own2(5), '2026-12-06': own2(6), '2026-12-07': own2(7) }, [site(F.site([[5, [['Aydar Testov', ...a.slice(1)], b]], [6, [['Aydar Testov', ...a.slice(1)], b]], [7, [b]]]))]);
+  t('по всем дням: имя в общем списке с днями, пропавшим считается только настоящий день', W.twins.length === 1 && W.twins[0].days.join() === '2026-12-05,2026-12-06' && W.people.length === 1 && W.people[0].days.join() === '2026-12-07' && W.firms[0].rec === 1, W);
+}
 x = cmp([a, b], [[...a.slice(0, 4), a[4], a[5], ''], b]);
 t('пропал только ужин: человек найден, приём отмечен отдельно', !x.lost.length && x.part.length === 1 && !x.part[0].b && x.part[0].d === a[6], x);
 x = cmp([a, b], [a, a, b, c]);

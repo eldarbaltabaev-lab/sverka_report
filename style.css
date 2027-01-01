@@ -170,3 +170,5 @@ dialog[open]{animation:pop .35s var(--ease)}dialog[open]::backdrop{animation:fad
 @keyframes dash{from{stroke-dashoffset:60}}
 @keyframes glow{50%{outline-color:transparent}}
 .days.flat .day{height:auto}.days.flat .day.none u{height:6px}
+/* буквы, которыми отличаются имена */
+mark{background:none;color:inherit;border-bottom:3px solid var(--wr);padding-bottom:1px}

@@ -1,0 +1,9 @@
+/* Весь сайт одним файлом, чтобы открывать с компьютера без интернета: node build.js «куда.html» */
+const fs = require('fs'),
+  path = require('path'),
+  rd = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+let h = rd('index.html');
+h = h.replace(/<link rel="stylesheet" href="([^"?]+)[^>]*>/g, (_, f) => `<style>\n${rd(f)}</style>`);
+h = h.replace(/<link rel="icon"[^>]*>/, () => `<link rel="icon" href="data:image/svg+xml;base64,${Buffer.from(rd('favicon.svg')).toString('base64')}">`);
+h = h.replace(/<script src="([^"?]+)[^>]*><\/script>/g, (_, f) => `<script>\n${rd(f).replace(/<\/script/gi, '<\\/script')}\n</script>`);
+fs.writeFileSync(process.argv[2] || 'one.html', h);

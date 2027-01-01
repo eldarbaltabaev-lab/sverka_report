@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сверка Report: кто пропал из выгрузки</title>
+<meta name="description" content="Находит людей, которые есть в нашем отчёте по питанию, но пропали из выгрузки корпоративного сайта">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<header class="top">
+  <h1>Кто пропал из выгрузки</h1>
+  <p>Берёт каждого человека из нашего отчёта и ищет его по имени в выгрузке корпоративного сайта за тот же день, как ВПР. Кого не нашёл, собирает в Excel.</p>
+</header>
+<main>
+  <section class="slots" aria-label="Файлы">
+    <div class="slot" id="s-own" data-slot="own">
+      <h2><span class="no">1</span>Наши отчёты</h2>
+      <p>Ежедневные файлы Report с компьютера. Можно сразу все за месяц.</p>
+      <div class="st" data-st aria-live="polite">Перетащите файлы или папку сюда</div>
+      <div class="bar"><button class="b main" data-pick="f-own">Выбрать файлы</button><button class="b" data-pick="f-dir">Выбрать папку</button><button class="b quiet" data-clear="own" hidden>Убрать</button></div>
+      <input type="file" id="f-own" multiple accept=".xlsx,.xls,.xlsm" hidden><input type="file" id="f-dir" webkitdirectory hidden>
+    </div>
+    <div class="slot" id="s-site" data-slot="site">
+      <h2><span class="no">2</span>Выгрузка с корпоративного сайта</h2>
+      <p>Meals report by company за месяц, как скачался, без правок.</p>
+      <div class="st" data-st aria-live="polite">Перетащите файл сюда</div>
+      <div class="bar"><button class="b main" data-pick="f-site">Выбрать файл</button><button class="b quiet" data-clear="site" hidden>Убрать</button></div>
+      <input type="file" id="f-site" multiple accept=".xlsx,.xls,.xlsm" hidden>
+    </div>
+  </section>
+  <div id="notes"></div>
+  <div id="res"></div>
+</main>
+<footer>Файлы читаются в вашем браузере и никуда не отправляются. Закроете страницу, и их здесь не останется.</footer>
+<script src="lib/xlsx-0.20.3.full.min.js"></script>
+<script src="lib/exceljs-4.4.0.min.js"></script>
+<script src="core.js?v=1"></script>
+<script src="export.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

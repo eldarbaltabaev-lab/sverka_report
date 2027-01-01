@@ -59,4 +59,15 @@ const month = (n, gone) => {
   return { ours: all.map((d) => own(d, PEOPLE, { num: d % 2 === 0 })), site: site(all.map((d) => [d, PEOPLE.filter((p) => !(gone[d] || []).includes(p[0]))])) };
 };
 const record = () => X('Meals_sheet_record_05.12.2026.xlsx', book({ Details: [['Person Name', 'Organization', 'Cost Code', 'Date', 'Nb Meals', '1 - BREAKFAST', '5 - BREAKFAST (TAKE AWAY)', '2 - LUNCH', '3 - DINNER', '9 - PACKED MEALS'], ['Aidar Testov', 'TOO', '1', '05.12.2026', 1, 1, 0, 0, 0, 0]] }));
-module.exports = { PEOPLE, own, site, month, record, book, X };
+/* удалить столбец приёма из первого листа; whole — вместе со столбцом 1/0 рядом, clear — столбец оставить, но пустым */
+const cut = (f, re, { whole = true, clear } = {}) => {
+  const wb = XL.read(f.buffer, { type: 'buffer' }),
+    n = wb.SheetNames[0],
+    A = XL.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: null }),
+    h = A.findIndex((r) => r.some((c) => /cost code/i.test(c ?? ''))),
+    j = A[h].findIndex((c) => re.test(c ?? ''));
+  A.forEach((r, i) => (clear ? i > h && ((r[j] = null), (r[j + 1] = null)) : r.splice(j, whole ? 2 : 1)));
+  wb.Sheets[n] = XL.utils.aoa_to_sheet(A);
+  return { ...f, buffer: Buffer.from(XL.write(wb, { type: 'array', bookType: 'xlsx' })) };
+};
+module.exports = {PEOPLE, own, site, month, record, book, X, cut };

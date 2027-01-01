@@ -223,6 +223,21 @@ const t = (n, c, x) => {
       fs.unlinkSync(f);
       const r = wb.getWorksheet('01.12').getRow(3);
       t('и в Excel: данные человека и лист в примечании', r.getCell(2).value === 'Timur Listov' && r.getCell(8).value === '06:07:08' && r.getCell(14).value === 'С листа «Take Away»', r.values);
+      /* в нашем отчёте удалён столбец завтрака */
+      await p.click('[data-clear="own"]');
+      await p.setInputFiles('#f-own', [F.cut(F.own(3, F.PEOPLE), /breakfast/i)]);
+      await p.waitForFunction(() => /3 декабря/.test(document.querySelector('#body')?.innerText || ''));
+      await p.waitForTimeout(900);
+      const nb = [await txt(p, '#notes .off'), await txt(p, '#body')];
+      t('столбец завтрака удалён: файл принят, сказано, что завтрак не сравнивается', /завтрак 03\.12/.test(nb[0]) && /Не сравнивается: завтрак/.test(nb[1]) && /Aidar Testov .* — 12:53:39 18:50:35 2/.test(nb[1]), nb);
+      const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
+        w2 = new EJ.Workbook();
+      await d2.saveAs(f);
+      await w2.xlsx.load(fs.readFileSync(f));
+      fs.unlinkSync(f);
+      const q = w2.getWorksheet('03.12'),
+        q3 = q.getRow(3);
+      t('и в Excel: завтрак пустой, приёмов два, в заголовке пояснение', q3.getCell(8).value === null && q3.getCell(9).value === null && q3.getCell(7).value === 2 && q3.getCell(10).value === '12:53:39' && /завтрак: нет в нашем отчёте, не сравнивается/.test(q.getCell('A1').value), [q.getCell('A1').value, q3.values]);
       await p.click('#theme');
       await p.reload();
       t('выбранная тема запоминается', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark');

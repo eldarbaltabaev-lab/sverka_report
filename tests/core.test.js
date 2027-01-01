@@ -119,6 +119,25 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   const z = own(F.own(5, [a, b], { side: { Лист1: [L, [o, 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '05.12.2026', 1, '06:30:00', 1], ['Obshchiy Totalov', 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '05.12.2026', 1, '06:31:00', 1, 'total', 1]] } }));
   t('а человек без имени по-прежнему назван, и «total» в его строке не мешает', z.bad.length === 1 && /нет имени/.test(z.bad[0].why) && z.rows.some((p) => p.nm === 'Obshchiy Totalov'), [z.bad, z.rows.slice(2)]);
 }
+/* в нашем отчёте удалён столбец приёма: этот приём из выгрузки не берём */
+{
+  const T = ['06:01:01', '12:01:01', '18:01:01'],
+    wrong = [];
+  [/breakfast/i, /lunch/i, /dinner/i].forEach((re, i) => {
+    const only = ['Lena Tolkova', 'TOO TOLK', 'SECURITY', '03-1-02-00008-25', ...T.map((v, j) => (j === i ? v : ''))],
+      also = ['Oleg Lishniy', 'TOO TOLK', 'SECURITY', '03-1-02-00008-25', ...T.map((v, j) => (j === i ? '' : v))];
+    for (const o of [{}, { whole: false }, { clear: true }]) {
+      const z = own(F.cut(F.own(5, F.PEOPLE), re, o)),
+        r = C.compare({ '2026-12-05': z }, [site(F.site([[5, [...F.PEOPLE.slice(1), only, also]]]))]).days[0];
+      if (z.off.join() !== 'bld'[i] || r.lost.map((p) => p.nm).join() !== a[0] || r.lost[0]['bld'[i]] || r.part.length || r.extra.map((p) => p.nm).join() !== 'Oleg Lishniy' || r.b !== 5 || r.hush !== 1) wrong.push([String(re), o, z.off, r]);
+    }
+  });
+  t('удалён столбец завтрака, обеда или ужина: приём не сравнивается, лишних из-за него нет', !wrong.length, wrong);
+  const z = own(F.cut(F.own(5, [a, b], { side: [['Timur Listov', 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '05.12.2026', 1, '06:07:08', 1]] }), /breakfast/i)),
+    r = C.compare({ '2026-12-05': z }, [site(F.site([[5, [a, b]]]))]).days[0];
+  t('завтрак удалён, а человек с листа «Take Away» всё равно ищется', z.off.join() === 'b' && r.lost.map((p) => p.nm + p.b).join() === 'Timur Listov06:07:08', [z.off, r.lost]);
+  t('столбцы на месте: сравниваются все три', !own(F.own(5, F.PEOPLE)).off.length);
+}
 t('Record узнан и не считается', C.read(F.record().buffer, 'Record').kind === 'record');
 let e = '';
 try {

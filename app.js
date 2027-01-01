@@ -236,6 +236,8 @@
         sk = R.days.filter((x) => x.skip);
       if (w.length) h.push(`<div class="note bad"><b>В выгрузке нет ни одного человека за ${w.map((x) => long(x.d)).join(', ')}.</b> Все люди из нашего отчёта за эти дни попали в пропавшие.</div>`);
       if (sk.length) h.push(`<div class="note">Выгрузка не охватывает эти дни, они не сравнивались: ${sk.map((x) => short(x.d)).join(', ')}</div>`);
+      const offs = MEALS.map(([m]) => [m, R.days.filter((x) => x.off?.includes(m)).map((x) => x.d)]).filter(([, D]) => D.length);
+      if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что в нашем отчёте такого столбца нет или он пустой: ${offs.map(([m, D]) => `${Core.NAMES[m]} ${Export.runs(D)}`).join('; ')}.</div>`);
       if (R.noFile.length) h.push(`<div class="note">Нет нашего отчёта за дни, которые есть в выгрузке: ${R.noFile.map(short).join(', ')}. Эти дни не проверены.</div>`);
     }
     $('#notes').innerHTML = h.join('');
@@ -251,7 +253,7 @@
     const L = x.lost.filter(hit),
       E = x.extra;
     if (S.q && !L.length) return '';
-    return `<article class="box"><header><h2>${long(x.d)}</h2><p>${x.lost.length ? 'пропало: ' + people(x.lost.length) : 'все на месте'}. В нашем отчёте ${x.a}, в выгрузке ${x.b}${E.length ? `, из них лишних ${E.length}` : ''}</p></header>${
+    return `<article class="box"><header><h2>${long(x.d)}</h2><p>${x.lost.length ? 'пропало: ' + people(x.lost.length) : 'все на месте'}. В нашем отчёте ${x.a}, в выгрузке ${x.b}${E.length ? `, из них лишних ${E.length}` : ''}${x.off.length ? `. Не сравнивается: ${x.off.map((m) => Core.NAMES[m]).join(', ')}` : ''}</p></header>${
       L.length ? `<div class="sc"><table>${HEAD}${rows(L, true)}${S.q ? '' : `<tr class="tot"><td></td><td colspan="4">Всего</td>${MEALS.map(([m]) => `<td>${x.sum[m]}</td>`).join('')}<td class="n">${x.sum.n}</td></tr>`}</table></div>` : ''
     }${x.part.length && !S.q ? `<details open><summary>Человек в выгрузке есть, но пропал приём пищи: ${x.part.length}</summary><div class="sc"><table>${HEAD}${rows(x.part)}</table></div></details>` : ''}${
       E.length && !S.q ? `<details><summary>Есть в выгрузке, но нет в нашем отчёте: ${E.length}</summary><ul>${E.map((p) => `<li>${esc(p.nm)}, ${esc(p.o)}${p.why ? `. У нас на листе «${esc(p.why)}»` : ''}</li>`).join('')}</ul></details>` : ''

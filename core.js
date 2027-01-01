@@ -37,6 +37,7 @@
     ['d', /dinner|ужин/],
   ];
   /* время приёма: «07:05:44», дата Excel или доля суток */
+  const NAMES = { b: 'завтрак', l: 'обед', d: 'ужин' };
   const OFTEN = 5; // пропал столько дней и больше — выделяем в сводной
   const time = (v) => {
     if (!has(v)) return '';
@@ -62,7 +63,7 @@
 
   /* где в листе таблица: строка с Full Name и Cost Code */
   const head = (A) => {
-    const h = A.findIndex((r) => r.some((c) => /cost ?code|кост.?код/i.test(c ?? '')) && r.some((c) => /breakfast|завтрак/i.test(c ?? '')));
+    const h = A.findIndex((r) => r.some((c) => /cost ?code|кост.?код/i.test(c ?? '')) && r.some((c) => MEALS.some(([, re]) => re.test(String(c ?? '').toLowerCase()))));
     if (h < 0) return null;
     const H = A[h].map((c) => String(c ?? '').toLowerCase()),
       ix = (re) => H.findIndex((c) => re.test(c));
@@ -134,7 +135,7 @@
         break;
       }
     }
-    if (!X) throw new Error('нет таблицы со столбцами Cost Code и Breakfast');
+    if (!X) throw new Error('нет таблицы со столбцами Cost Code и Breakfast, Lunch или Dinner');
     if (X.H.some((c) => /take ?away|packed|person name/.test(c)) && !X.H.some((c) => /full name/.test(c))) return { kind: 'record', name, rows: [], days: [] };
     if (X.nm < 0) throw new Error('нет столбца Full Name');
     const r0 = XLSX.utils.decode_range(wb.Sheets[main]['!ref']).s.r + 1,
@@ -190,7 +191,7 @@
         bad.push(...x.bad);
         for (const r of a) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);
       }
-    return { kind: 'report', name, site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad };
+    return { kind: 'report', name, site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
   };
 
   /* люди с остальных листов, которых нет на первом. Повторы между листами складываются в одну запись: пустой приём берётся со следующего листа */
@@ -215,7 +216,13 @@
     ]);
 
   /* наш файл → список дней, обычно из одного. Строка с другой или нечитаемой датой остаётся в дне файла, но о ней говорим */
-  const ours = (f) => {
+  const ours = (f) =>
+    split(f).map((o) => {
+      /* приём, которого нет в нашем отчёте за день (столбец удалён или пуст у всех), из выгрузки тоже не берём: off. Смотрим только первый лист */
+      const L = o.rows.filter((p) => !p.src);
+      return { ...o, off: MEALS.map(([m]) => m).filter((m) => !L.some((p) => p[m])) };
+    });
+  const split = (f) => {
     const top = Object.entries(f.cnt).sort((a, b) => b[1] - a[1])[0],
       byName = iso(f.name),
       day = top ? top[0] : byName,
@@ -274,23 +281,28 @@
       }
       const A = group(f.rows),
         B = group(E.filter((p) => p.day === d)),
-        extra = [...B.keys()].filter((k) => !A.has(k)).map((k) => ({ ...B.get(k)[0], why: f.side?.get(k) || '' })),
+        off = f.off || [],
+        on = MEALS.map(([m]) => m).filter((m) => !off.includes(m)),
+        /* в выгрузке у человека только приёмы, которых в нашем отчёте нет: за этот день он не считается */
+        hush = new Set([...B].filter(([k, L]) => !A.has(k) && L.some((p) => off.some((m) => p[m])) && !L.some((p) => on.some((m) => p[m]))).map(([k]) => k)),
+        sign = (p) => on.map((m) => p[m]).join('|'),
+        extra = [...B.keys()].filter((k) => !A.has(k) && !hush.has(k)).map((k) => ({ ...B.get(k)[0], why: f.side?.get(k) || '' })),
         free = new Map();
-      extra.forEach((p) => free.set([p.b, p.l, p.d].join('|'), p));
+      extra.forEach((p) => on.some((m) => p[m]) && free.set(sign(p), p));
       const lost = [],
         part = [];
       for (const [k, L] of A) {
         const M = B.get(k);
         if (!M) {
           /* подсказка, на поиск не влияет: в выгрузке есть человек с другим именем и точно тем же временем приёмов */
-          L.forEach((p) => lost.push({ ...p, like: free.get([p.b, p.l, p.d].join('|'))?.nm || '' }));
+          L.forEach((p) => lost.push({ ...p, like: free.get(sign(p))?.nm || '' }));
           continue;
         }
         const gone = MEALS.map(([m]) => m).filter((m) => L.some((p) => p[m]) && !M.some((p) => p[m]));
         if (gone.length) part.push({ ...L[0], b: '', l: '', d: '', ...Object.fromEntries(gone.map((m) => [m, L.find((p) => p[m])[m]])) });
       }
       const s = (X2) => MEALS.reduce((a, [m]) => ((a[m] = X2.filter((p) => p[m]).length), (a.n += a[m]), a), { n: 0 });
-      out.push({ d, a: A.size, b: B.size, lost, part, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
+      out.push({ d, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();
     /* по людям: кто пропадает и в какие дни */
@@ -326,5 +338,5 @@
     const firms = [...K.values()].map((e) => ({ ...e, who: e.who.size })).sort((a, b) => b.who - a.who || b.rec - a.rec || a.o.localeCompare(b.o));
     return { days: out, firms, people: [...P.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), noFile, noDate: one ? [] : noDate };
   };
-  return { read, ours, compare, cover, batch, same, key, iso, dmy, MEALS, OFTEN };
+  return { read, ours, compare, cover, batch, same, key, iso, dmy, MEALS, NAMES, OFTEN };
 });

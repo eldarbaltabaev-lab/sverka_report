@@ -2,7 +2,9 @@
    Дальше по листу на каждый день, как в ручной сверке:
    ФИО, компания, департамент, кост-код, дата, число приёмов, время завтрака, обеда и ужина с единицами, строка Total. */
 window.Export = (() => {
-  const { dmy, MEALS, OFTEN } = Core;
+  const { dmy, MEALS, NAMES, OFTEN } = Core;
+  /* приёмы, которых нет в нашем отчёте за день: «завтрак не сравнивался» */
+  const offText = (x) => (x.off?.length ? `${x.off.map((m) => NAMES[m]).join(', ')}: нет в нашем отчёте, не сравнивается` : '');
   const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
     MONN = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
   const C = { dark: 'FF0B5D47', soft: 'FFE2EFEA', line: 'FFC9D5D0', ink: 'FF16211C', mu: 'FF66756E', bad: 'FFB0271C', bads: 'FFFDEBE8', tot: 'FFFFF1B8', white: 'FFFFFFFF' };
@@ -60,7 +62,7 @@ window.Export = (() => {
       c(7, n, { al: 'center', bold: true });
       MEALS.forEach(([m], j) => {
         c(8 + j * 2, p[m] || null, { al: 'center' });
-        c(9 + j * 2, p[m] ? 1 : 0, { al: 'center', color: p[m] ? C.ink : C.mu });
+        c(9 + j * 2, p[m] ? 1 : x.off?.includes(m) ? null : 0, { al: 'center', color: p[m] ? C.ink : C.mu });
       });
       if (like) c(14, [p.src && `С листа «${p.src}»`, p.like && `В выгрузке в то же время есть «${p.like}»`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
       ws.getRow(q).height = 19;
@@ -155,14 +157,14 @@ window.Export = (() => {
       .forEach((x, i) => {
         r++;
         if (x.skip || x.noFile) return line(r, [i + 1, dmy(x.d), x.skip ? 'Выгрузка не охватывает этот день' : 'Нет нашего отчёта за этот день', x.skip ? x.a : null, null, null, null, null, null, null], { color: C.mu });
-        line(r, [i + 1, { text: dmy(x.d), hyperlink: `#'${tab(x.d)}'!A1` }, x.whole ? 'В выгрузке нет всего дня' : x.part.length ? `Ещё у ${x.part.length} нет части приёмов` : null, x.a, x.b, x.lost.length, x.sum.b, x.sum.l, x.sum.d, x.extra.length], { at: { 1: { link: true, bold: true, color: C.dark }, 5: x.lost.length ? { bold: true, color: C.bad, bg: C.bads } : {} } });
+        line(r, [i + 1, { text: dmy(x.d), hyperlink: `#'${tab(x.d)}'!A1` }, [x.whole ? 'В выгрузке нет всего дня' : x.part.length ? `Ещё у ${x.part.length} нет части приёмов` : '', offText(x)].filter(Boolean).join('. ') || null, x.a, x.b, x.lost.length, x.sum.b, x.sum.l, x.sum.d, x.extra.length], { at: { 1: { link: true, bold: true, color: C.dark }, 5: x.lost.length ? { bold: true, color: C.bad, bg: C.bads } : {} } });
       });
     total(++r, 'Всего', from, { F: rec, G: eat('b'), H: eat('l'), I: eat('d'), J: cmp.reduce((a, x) => a + x.extra.length, 0) });
     /* по дням */
     for (const x of cmp) {
       const like = x.lost.some((p) => p.like || p.src),
         wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, 11, 4, 11, 4, 11, 4, ...(like ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
-      title(wd, 1, 13, x.lost.length ? `${long(x.d)}: в выгрузке нет ${x.lost.length % 10 === 1 && x.lost.length % 100 !== 11 ? x.lost.length + ' человека' : x.lost.length + ' человек'}` : `${long(x.d)}: все люди на месте`, x.lost.length ? C.bad : C.dark);
+      title(wd, 1, 13, (x.lost.length ? `${long(x.d)}: в выгрузке нет ${x.lost.length % 10 === 1 && x.lost.length % 100 !== 11 ? x.lost.length + ' человека' : x.lost.length + ' человек'}` : `${long(x.d)}: все люди на месте`) + (offText(x) ? `. ${offText(x)}` : ''), x.lost.length ? C.bad : C.dark);
       let q = 2;
       if (x.lost.length) q = table(wd, 2, x.lost, x, like) + 2;
       if (x.part.length) {

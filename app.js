@@ -251,6 +251,8 @@
       if (steak.length) h.push(`<div class="note inf steak"><b>Ужином считается столбец</b> ${[...new Set(steak.flatMap((o) => o.steak))].map((n) => `«${esc(n)}»`).join(', ')}: ${Export.runs(steak.map((o) => o.day))}.</div>`);
       if (odd.length) h.push(`<div class="note odd"><details open><summary>В нашем отчёте есть столбцы со временем, которых сайт не знает. Они не учтены</summary>${ul(odd.map((o) => `${short(o.day)}: ${o.odd.map((c) => `столбец ${esc(c.col)}, времён ${c.n}`).join('; ')}`), 31)}</details></div>`);
       if (R.twins.length) h.push(`<div class="note inf twins"><details><summary>Имя записано по-разному: ${people(R.twins.length)}. Время совпало до секунды, поэтому в пропавших их нет</summary>${ul(R.twins.map((p) => `у нас ${esc(p.nm)}, в выгрузке ${esc(p.as)}: ${Export.runs(p.days)}`), 60)}</details></div>`);
+      const miss = R.days.filter((x) => x.ctl?.diff);
+      if (miss.length) h.push(`<div class="note miss"><b>Контроль не сходится, эти дни стоит проверить:</b>${ul(miss.map((x) => `${short(x.d)}: ${Export.ctlText(x)}. ${Export.ctlWhy(x.ctl)}`), 31)}</div>`);
       /* почему приём не сравнивается: столбца нет совсем или он есть, но времени в нём нет ни у кого */
       const offs = MEALS.flatMap(([m]) => [false, true].map((col) => [m, col, R.days.filter((x) => x.off?.includes(m) && S.own[x.d].has.includes(m) === col).map((x) => x.d)])).filter(([, , D]) => D.length);
       if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что их нет на первом листе нашего отчёта: ${offs.map(([m, col, D]) => `${Core.NAMES[m]} ${Export.runs(D)} (${col ? 'столбец есть, но времени в нём нет' : 'столбца нет'})`).join('; ')}.</div>`);
@@ -274,12 +276,21 @@
   };
   const twins = (L) => `<details class="twin" open><summary>Имя записано по-разному: ${L.length}. Это не пропавшие</summary><div class="sc"><table><tr><th class="n">№</th><th>У нас</th><th>В выгрузке</th><th>Компания</th><th>Кост-код</th><th>Завтрак</th><th>Обед</th><th>Ужин</th></tr>${L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${mark(p.nm, p.as)}</b></td><td><b>${mark(p.as, p.nm)}</b></td><td>${esc(p.o)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}</tr>`).join('')}</table></div></details>`;
   const hit = (p) => !S.q || key(p.nm + ' ' + p.o + ' ' + p.c).includes(key(S.q));
+  const ctl = (x) => `<p class="ctl ${x.ctl.no ? '' : x.ctl.diff ? 'differ' : 'ok'}">${x.ctl.no ? '' : x.ctl.diff ? '! ' : '✓ '}Контроль по приёмам: ${Export.ctlText(x)}</p>`;
+  /* общий итог контроля под числами */
+  function ctlSum(C) {
+    const K = C.filter((x) => !x.ctl.no),
+      bad = K.filter((x) => x.ctl.diff),
+      sum = (k) => K.reduce((a, x) => a + x.ctl[k], 0);
+    if (!K.length) return '<p class="ctl">Контроль по приёмам не посчитать: в шапке наших отчётов нет «Total» или удалён приём.</p>';
+    return `<p class="ctl ${bad.length ? 'differ' : 'ok'}"><b>${bad.length ? `! Контроль не сходится за ${bad.length} из ${K.length} дней.` : `✓ Контроль сходится${K.length < C.length ? ` за ${K.length} из ${C.length} дней, остальные не проверить` : ''}.`}</b> Исчезло из выгрузки приёмов: ${sum('gone')}, найдено: ${sum('seen')}${sum('twice') ? `, повторов: ${sum('twice')}` : ''}.</p>`;
+  }
   function dayBox(x) {
     const L = x.lost.filter(hit),
       T = x.twin.filter((p) => hit(p) || hit({ ...p, nm: p.as })),
       E = x.extra;
     if (S.q && !L.length && !T.length) return '';
-    return `<article class="box"><header><h2>${long(x.d)}</h2><p>${x.lost.length ? 'пропало: ' + people(x.lost.length) : 'все на месте'}. В нашем отчёте ${x.a}, в выгрузке ${x.b}${E.length ? `, из них лишних ${E.length}` : ''}${x.off.length ? `. Не сравнивается: ${x.off.map((m) => Core.NAMES[m]).join(', ')}` : ''}</p></header>${
+    return `<article class="box"><header><h2>${long(x.d)}</h2><p>${x.lost.length ? 'пропало: ' + people(x.lost.length) : 'все на месте'}. В нашем отчёте ${x.a}, в выгрузке ${x.b}${E.length ? `, из них лишних ${E.length}` : ''}${x.off.length ? `. Не сравнивается: ${x.off.map((m) => Core.NAMES[m]).join(', ')}` : ''}</p>${ctl(x)}</header>${
       L.length ? `<div class="sc"><table>${HEAD}${rows(L, true)}${S.q ? '' : `<tr class="tot"><td></td><td colspan="4">Всего</td>${MEALS.map(([m]) => `<td>${x.sum[m]}</td>`).join('')}<td class="n">${x.sum.n}</td></tr>`}</table></div>` : ''
     }${T.length ? twins(T) : ''}${x.part.length && !S.q ? `<details open><summary>Человек в выгрузке есть, но пропал приём пищи: ${x.part.length}</summary><div class="sc"><table>${HEAD}${rows(x.part)}</table></div></details>` : ''}${
       E.length && !S.q ? `<details><summary>Есть в выгрузке, но нет в нашем отчёте: ${E.length}</summary><ul>${E.map((p) => `<li>${esc(p.nm)}, ${esc(p.o)}${p.why ? `. У нас на листе «${esc(p.why)}»` : ''}</li>`).join('')}</ul></details>` : ''
@@ -298,7 +309,7 @@
       const top = Math.max(...L.map((e) => e.rec));
       return L.length ? `<article class="box"><header><h2>Из каких компаний</h2><p>Полоса показывает число пропаж за все дни</p></header><div class="sc"><table><tr><th class="n">№</th><th>Компания</th><th class="n">Людей</th><th class="n">Пропаж за все дни</th><th class="n">Завтрак</th><th class="n">Обед</th><th class="n">Ужин</th><th class="n">Приёмов</th></tr>${L.map((e, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(e.o)}</b><span class="meter" style="--h:${e.rec / top}"></span></td><td class="n"><b>${e.who}</b></td>${[e.rec, e.b, e.l, e.d, e.n].map((v) => `<td class="n">${v}</td>`).join('')}</tr>`).join('')}</table></div></article>` : `<div class="note inf">${S.q ? 'Ничего не найдено' : 'Пропавших нет'}</div>`;
     }
-    const D = S.day ? C.filter((x) => x.d === S.day) : C.filter((x) => x.lost.length || x.part.length || x.twin.length);
+    const D = S.day ? C.filter((x) => x.d === S.day) : C.filter((x) => x.lost.length || x.part.length || x.twin.length || x.ctl.diff);
     return D.map(dayBox).join('') || (S.q ? '<div class="note inf">Никого не найдено</div>' : '');
   }
   /* fresh — новый расчёт: столбики растут, числа набегают. При нажатии на день или вкладку меняется только таблица */
@@ -323,7 +334,7 @@
       mm = [...new Set(all.map((d) => d.slice(0, 7)))],
       many = mm.length > 1,
       months = mm.map((m) => `${NOM[+m.slice(5) - 1]} ${m.slice(0, 4)}`).join(', ');
-    $('#res').innerHTML = `<section class="sum ${n ? '' : 'ok'}"><div class="hot"><strong>${n ? R.people.length : 0}</strong><span>${pl(R.people.length, 'человек пропал', 'человека пропали', 'человек пропало').replace(/^\d+ /, '')}</span></div><div><strong>${n}</strong><span>пропаж за все дни</span></div><div><strong>${m}</strong><span>приёмов пищи</span></div><div><strong>${C.filter((x) => x.lost.length).length} из ${C.length}</strong><span>дней с пропажами</span></div><button class="b main" id="dl">Скачать Excel</button>${n ? '<p>Пропажа: один человек не нашёлся в один день. Не нашёлся 10 дней, значит 10 пропаж.</p>' : ''}</section>${
+    $('#res').innerHTML = `<section class="sum ${n ? '' : 'ok'}"><div class="hot"><strong>${n ? R.people.length : 0}</strong><span>${pl(R.people.length, 'человек пропал', 'человека пропали', 'человек пропало').replace(/^\d+ /, '')}</span></div><div><strong>${n}</strong><span>пропаж за все дни</span></div><div><strong>${m}</strong><span>приёмов пищи</span></div><div><strong>${C.filter((x) => x.lost.length).length} из ${C.length}</strong><span>дней с пропажами</span></div><button class="b main" id="dl">Скачать Excel</button>${n ? '<p>Пропажа: один человек не нашёлся в один день. Не нашёлся 10 дней, значит 10 пропаж.</p>' : ''}${ctlSum(C)}</section>${
       n ? '' : `<div class="allok"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="currentColor" opacity=".18"/><path d="M13 25l8 8 15-17" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div><b>Никто не пропал.</b> Все люди из нашего отчёта есть в выгрузке${part ? ', но у некоторых нет части приёмов пищи' : ''}.</div></div>`
     }
     <section class="chart"><header><h2>Пропало по дням, ${months}</h2><small>Нажмите на день, чтобы оставить только его</small></header><div class="days ${n ? '' : 'flat'}" role="group" aria-label="Дни" style="--c:${Math.max(all.length, 16)}">${all

@@ -171,6 +171,32 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   const q = own(F.cut(F.own(5, [a, b, P('', '12:10:10', '18:10:10')], { side: { 'take away': [row('06:07:08')] } }), /breakfast/i));
   t('завтрак у нас удалён: с «take away» его человеку тоже не дописываем', q.off.join() === 'b' && !q.rows.some((p) => p.b), q.rows);
 }
+/* контроль: «Total» в шапке минус то, что в выгрузке сейчас, должно равняться найденному */
+{
+  const n = (L) => L.reduce((x, r) => x + [4, 5, 6].filter((j) => r[j]).length, 0),
+    full = n(F.PEOPLE),
+    go = (o, L, D = F.PEOPLE, f = (x) => x) => C.compare({ '2026-12-05': own(f(F.own(5, D, o))) }, [site(F.site([[5, L]]))]).days[0].ctl,
+    eq = (c, w) => Object.entries(w).every(([k, v]) => c[k] === v);
+  let c1 = go({}, F.PEOPLE.slice(1));
+  t('контроль сходится, когда пропал один человек', eq(c1, { was: full, now: full - 3, gone: 3, seen: 3, twice: 0, diff: 0 }), c1);
+  c1 = go({}, [[...a.slice(0, 6), ''], ...F.PEOPLE.slice(1)]);
+  t('и когда у найденного человека пропал один приём', eq(c1, { gone: 1, seen: 1, diff: 0 }), c1);
+  c1 = go({ total: full + 2 }, F.PEOPLE.slice(1));
+  t('два приёма удалили из отчёта без записи: не сходится на 2', eq(c1, { gone: 5, seen: 3, diff: 2 }), c1);
+  c1 = go({}, [...F.PEOPLE.slice(1), ['Novyi Chelovek', ...b.slice(1, 4), '06:01:01', '', '']]);
+  t('в выгрузке появился новый приём: не сходится в другую сторону', eq(c1, { gone: 2, seen: 3, diff: -1 }), c1);
+  c1 = go({ total: full + 1, side: { 'Ошибка выгрузки': [[...a.slice(0, 4), '05.12.2026', 1, '06:09:09', 1]] } }, F.PEOPLE.slice(1));
+  t('повтор с листа «Ошибка выгрузки» учтён отдельно', eq(c1, { gone: 4, seen: 3, twice: 1, diff: 0 }), c1);
+  c1 = go({ total: full + 1, side: { 'take away': [[...a.slice(0, 4), '05.12.2026', 1, '06:03:57', 1]] } }, [['Aidar Testov', ...a.slice(1)], ...F.PEOPLE.slice(1), ['Aidar Testov', ...a.slice(1, 4), '06:09:09', '', '']]);
+  t('повтор есть и в отчёте, и в выгрузке: на контроль не влияет', eq(c1, { gone: 0, seen: 0, diff: 0 }), c1);
+  const ot = (x) => [...a.slice(0, 4), '', a[5], a[6], x],
+    early = [[...a.slice(0, 4), '04:45:10', a[5], a[6]], ...F.PEOPLE.slice(1)];
+  c1 = go({}, [ot('04:45:10'), ...F.PEOPLE.slice(2)], early);
+  t('приём из Out of time входит в счёт выгрузки', eq(c1, { now: full - n([b]), seen: n([b]), stray: 0, diff: 0 }), c1);
+  c1 = go({}, [ot('06:45:10'), ...F.PEOPLE.slice(2)], early);
+  t('время из Out of time не подошло ни к одному приёму: не сходится, причина известна', eq(c1, { stray: 1, diff: -1 }), c1);
+  t('нет Total в шапке или удалён приём: контроля нет', go({ total: null }, F.PEOPLE).no === 'total' && go({}, F.PEOPLE, F.PEOPLE, (x) => F.cut(x, /dinner/i)).no === 'off');
+}
 /* воскресный ужин: столбец называется стейком, написан с чужими буквами, стоит рядом с обычным ужином или назван незнакомо */
 {
   const exp = site(F.site([[6, F.PEOPLE]])),

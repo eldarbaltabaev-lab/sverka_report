@@ -233,7 +233,9 @@
       if (isTotal(r)) continue;
       const eat = {};
       MEALS.forEach(([k]) => (eat[k] = eaten(r, Y, k)));
-      const out = spread(r, Y, eat),
+      /* cnt — сколько приёмов в строке, вместе с «Out of time», как в строке Total самой выгрузки */
+      const cnt = MEALS.filter(([k]) => eat[k]).length + Y.ot.flatMap((j) => times(r[j])).length,
+        out = spread(r, Y, eat),
         any = eat.b || eat.l || eat.d || out.stray.length,
         raw = Y.dt < 0 ? null : r[Y.dt];
       let nm = t[0],
@@ -244,7 +246,7 @@
         if (any) bad.push({ row: i + r0, why: 'есть приёмы пищи, но нет имени' });
         continue;
       }
-      const p = { nm, k: key(nm), o, dep: String(r[Y.dep] ?? '').trim(), c: String(r[Y.c] ?? '').trim(), day: iso(raw) || (!has(raw) && now && now[0] === now[1] ? now[0] : null), raw: raw instanceof Date ? '' : String(raw ?? '').trim(), row: i + r0, n: +r[Y.n] || 0, ...eat, ...out };
+      const p = { nm, k: key(nm), o, dep: String(r[Y.dep] ?? '').trim(), c: String(r[Y.c] ?? '').trim(), day: iso(raw) || (!has(raw) && now && now[0] === now[1] ? now[0] : null), raw: raw instanceof Date ? '' : String(raw ?? '').trim(), row: i + r0, n: +r[Y.n] || 0, cnt, ...eat, ...out };
       if (p.nm === prev?.nm) ((p.dep = p.dep || prev.dep), (p.c = p.c || prev.c));
       rows.push(p);
       prev = p;
@@ -261,7 +263,9 @@
         bad.push(...x.bad);
         for (const r of a) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);
       }
-    return { kind: 'report', name, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
+    /* «Total: 813» над таблицей: сколько приёмов было в выгрузке, когда из неё сделали этот отчёт */
+    const was = A.slice(0, X.h).flat().map((c) => (typeof c === 'string' ? c.match(/total\s*:?\s*(\d[\d\s]*)$/i) : null)).find(Boolean);
+    return { kind: 'report', name, was: was ? +was[1].replace(/\s/g, '') : null, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
   };
 
   /* люди с остальных листов, которых нет на первом. Повторы между листами складываются в одну запись: пустой приём берётся со следующего листа */
@@ -314,7 +318,13 @@
         plus.delete(p.k); // имя на первом листе стоит дважды — дописываем один раз
         return { ...r, ...Object.fromEntries(Object.entries(e).map(([m, x]) => [m, x.t])), add: Object.fromEntries(Object.entries(e).map(([m, x]) => [m, x.src])) };
       });
-      return { ...o, off, rows };
+      /* rep — повторы: записи с других листов, которые в расчёт не взяты, потому что такой приём у человека уже есть. Нужны только для контроля */
+      const all = new Set(),
+        used = new Set(rows.flatMap((p) => MEALS.map(([m]) => `${p.k}|${m}|${p[m]}`))),
+        again = new Map();
+      (o.more || []).filter((q) => !q.day || q.day === o.day).forEach((q) => MEALS.forEach(([m]) => q[m] && !off.includes(m) && all.add(`${q.k}|${m}|${q[m]}`)));
+      all.forEach((x) => !used.has(x) && again.set(x.split('|')[0], (again.get(x.split('|')[0]) || 0) + 1));
+      return { ...o, off, rows, rep: again };
     });
   const split = (f) => {
     const top = Object.entries(f.cnt).sort((a, b) => b[1] - a[1])[0],
@@ -323,7 +333,7 @@
       dated = Object.values(f.cnt).reduce((a, b) => a + b, 0);
     if (!day) return [];
     /* в одном файле несколько дней: раскладываем по датам строк */
-    if (top && top[1] / dated < 0.8) return f.days.map((d) => ({ ...f, day: d, notes: [], rows: ((L) => [...L, ...extraRows(L, (f.more || []).filter((p) => p.day === d), d)])(f.rows.filter((p) => p.day === d)), bad: d === f.days[0] ? [...f.bad, ...f.rows.filter((p) => !p.day).map((p) => ({ row: p.row, nm: p.nm, why: 'нет даты, а в файле несколько дней: строка не участвует' }))] : [] }));
+    if (top && top[1] / dated < 0.8) return f.days.map((d) => ({ ...f, was: null, day: d, notes: [], rows: ((L) => [...L, ...extraRows(L, (f.more || []).filter((p) => p.day === d), d)])(f.rows.filter((p) => p.day === d)), bad: d === f.days[0] ? [...f.bad, ...f.rows.filter((p) => !p.day).map((p) => ({ row: p.row, nm: p.nm, why: 'нет даты, а в файле несколько дней: строка не участвует' }))] : [] }));
     const notes = f.rows.filter((p) => p.day !== day).map((p) => ({ row: p.row, nm: p.nm, why: p.raw ? `дата «${p.raw}» не читается` : p.day ? `дата ${dmy(p.day)}, а файл за ${dmy(day)}` : 'нет даты' }));
     const add = extraRows(f.rows, f.more || [], day);
     return [{ ...f, day, notes: [...notes, ...sideNotes(add, f.more || [], day)], rows: [...f.rows.map((p) => ({ ...p, day })), ...add] }];
@@ -427,7 +437,12 @@
         if (gone.length) part.push({ ...L[0], b: '', l: '', d: '', ...Object.fromEntries(gone.map((m) => [m, L.find((p) => p[m])[m]])), stray: [...new Set(M.flatMap((p) => p.stray || []))] });
       }
       const s = (X2) => MEALS.reduce((a, [m]) => ((a[m] = X2.filter((p) => p[m]).length), (a.n += a[m]), a), { n: 0 });
-      out.push({ d, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
+      /* контроль: было в выгрузке при скачивании минус есть сейчас = сколько приёмов исчезло. Столько же мы должны найти */
+      const now = E.filter((p) => p.day === d).reduce((n, p) => n + p.cnt, 0),
+        twice = [...new Set(lost.map((p) => p.k))].reduce((n, k) => n + (f.rep?.get(k) || 0), 0),
+        seen = s(lost).n + s(part).n,
+        ctl = f.was == null ? { no: 'total' } : off.length ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice };
+      out.push({ d, ctl, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();
     /* по людям: кто пропадает и в какие дни */

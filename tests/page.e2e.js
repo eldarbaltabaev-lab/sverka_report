@@ -256,6 +256,23 @@ const t = (n, c, x) => {
       fs.unlinkSync(f);
       const r5 = w5.getWorksheet('09.12').getRow(3);
       t('и в Excel: два приёма и пояснение', r5.getCell(7).value === 2 && r5.getCell(8).value === '06:07:08' && r5.getCell(14).value === 'Завтрак с листа «take away»', r5.values);
+      /* контроль: 9 декабря завтрак с «take away» в Total не записан, 10-го всё сходится, 11-го в шапке нет Total */
+      await p.setInputFiles('#f-own', [F.own(10, F.PEOPLE), F.own(11, F.PEOPLE, { total: null })]);
+      await wait(p);
+      await p.setInputFiles('#f-site', [F.site([[10, F.PEOPLE.slice(1)], [11, F.PEOPLE]])]);
+      await p.waitForFunction(() => /за 1 из 2 дней/.test(document.querySelector('.sum')?.innerText || ''));
+      await p.waitForTimeout(900);
+      const ct = [await txt(p, '.sum'), await txt(p, '#body'), await txt(p, '#notes .miss')];
+      if (SHOT) await p.screenshot({ path: SHOT + 'ctl.png', fullPage: true });
+      t('контроль виден под числами, у дня и в замечании', /Контроль не сходится за 1 из 2 дней\. Исчезло из выгрузки приёмов: 4, найдено: 5/.test(ct[0]) && /9 декабря .*! Контроль по приёмам: .* не сходится на 1/.test(ct[1]) && /10 декабря .*✓ Контроль по приёмам: .*исчезло 3, найдено 3, сходится/.test(ct[1]) && /^Контроль не сходится, эти дни стоит проверить: 09\.12: .*Исчезло меньше, чем найдено/.test(ct[2]) && !/10\.12/.test(ct[2]) && (await p.locator('.sum .ctl').evaluate((e) => getComputedStyle(e).backgroundColor)) === 'rgba(0, 0, 0, 0)', ct);
+      const [d6] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
+        w6 = new EJ.Workbook();
+      await d6.saveAs(f);
+      await w6.xlsx.load(fs.readFileSync(f));
+      fs.unlinkSync(f);
+      const s6 = [];
+      w6.getWorksheet('Сводная').eachRow((r) => s6.push(r.values.slice(1).map((v) => v?.result ?? v?.text ?? v ?? '').join('|')));
+      t('и в «Сводной»: результат по каждому дню', s6.some((r) => /\|09\.12\.2026\|Не сходится\|.*\|1\|2\|0\|-1\|Исчезло меньше/.test(r)) && s6.some((r) => /\|10\.12\.2026\|Сходится\|.*\|3\|3\|0\|0(\||$)/.test(r)) && s6.some((r) => /\|11\.12\.2026\|Не проверить\|.*нет «Total»/.test(r)), s6.filter((r) => /роверить|ходится/.test(r)).map((r) => r.slice(0, 200)));
       /* имя записано по-разному: один такой человек и один по-настоящему пропавший */
       await p.click('[data-clear="own"]');
       await p.click('[data-clear="site"]');

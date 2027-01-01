@@ -172,3 +172,5 @@ dialog[open]{animation:pop .35s var(--ease)}dialog[open]::backdrop{animation:fad
 .days.flat .day{height:auto}.days.flat .day.none u{height:6px}
 /* буквы, которыми отличаются имена */
 mark{background:none;color:inherit;border-bottom:3px solid var(--wr);padding-bottom:1px}
+/* контроль по приёмам */
+.sum p.ctl,header p.ctl{flex-basis:100%;margin:0;font-size:15px;color:var(--mu)}.sum p.ctl.ok,header p.ctl.ok{color:var(--acc)}.sum p.ctl.differ,header p.ctl.differ{color:var(--bad);font-weight:600}

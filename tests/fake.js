@@ -20,9 +20,9 @@ const p2 = (n) => String(n).padStart(2, '0'),
 const sums = (L) => [4, 5, 6].map((j) => L.filter((r) => r[j]).length),
   nb = (r) => [4, 5, 6].filter((j) => r[j]).length;
 const fmt = (buf) => buf;
-/* наш файл: имя в первом столбце, после времени 1/0. num — вид с номером и без единиц; date — своя дата у строки; side — лист Take Away */
-const own = (d, L, { num, date = {}, side } = {}) => {
-  const A = [[null, 'Total: ' + L.length], num ? ['№ ', 'Full Name', 'Organization', 'Department', 'Cost Code', 'Date', 'Nb Meals', '1.Breakfast', null, '2.Lunch', null, '3.Dinner', null] : ['Full Name', 'Organization', 'Department', 'Cost Code', 'Date', 'Nb Meals', '1.Breakfast', null, '2.Lunch', null, '3.Dinner', null]];
+/* наш файл: имя в первом столбце, после времени 1/0. num — вид с номером и без единиц; date — своя дата у строки; total — «Total» в шапке, обычно сумма приёмов, null — нет; side — лист Take Away */
+const own = (d, L, { num, date = {}, side, total = sums(L).reduce((a, n) => a + n, 0) } = {}) => {
+  const A = [[null, total == null ? null : 'Total: ' + total], num ? ['№ ', 'Full Name', 'Organization', 'Department', 'Cost Code', 'Date', 'Nb Meals', '1.Breakfast', null, '2.Lunch', null, '3.Dinner', null] : ['Full Name', 'Organization', 'Department', 'Cost Code', 'Date', 'Nb Meals', '1.Breakfast', null, '2.Lunch', null, '3.Dinner', null]];
   const one = (v) => [v || null, num ? null : v ? 1 : 0];
   L.forEach((r, i) => A.push([...(num ? [i + 1] : []), ...r.slice(0, 4), i in date ? date[i] : `${p2(d)}.12.2026`, nb(r), ...one(r[4]), ...one(r[5]), ...one(r[6])]));
   const s = sums(L),

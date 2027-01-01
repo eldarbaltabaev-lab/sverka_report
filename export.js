@@ -7,6 +7,14 @@ window.Export = (() => {
   const offText = (x) => (x.off?.length ? `${x.off.map((m) => NAMES[m]).join(', ')}: нет в нашем отчёте, не сравнивается` : '');
   /* приём, дописанный с другого листа: «завтрак с листа «take away»» */
   const added = (p) => Object.entries(p.add || {}).map(([m, n]) => `${NAMES[m]} с листа «${n}»`).join(', ');
+  /* контроль дня словами. Расхождение объясняем: в какую сторону и что это значит */
+  const ctlText = (x) => {
+    const c = x.ctl;
+    if (c.no) return c.no === 'total' ? 'не проверить: в шапке нашего отчёта нет «Total»' : `не проверить: в нашем отчёте нет приёма (${x.off.map((m) => NAMES[m]).join(', ')})`;
+    const t = `было ${c.was}, сейчас ${c.now}, исчезло ${c.gone}, найдено ${c.seen}${c.twice ? ` и повторов ${c.twice}` : ''}`;
+    return c.diff ? `${t}, не сходится на ${Math.abs(c.diff)}` : `${t}, сходится`;
+  };
+  const ctlWhy = (c) => (c.diff > 0 ? 'Эти приёмы исчезли из выгрузки, но в нашем файле их нет ни на одном листе. Возможно, их удалили из отчёта и никуда не записали' : c.diff < 0 && c.stray ? `В «Out of time» есть время, которое не подошло ни к одному приёму: ${c.stray}. Из-за него приём посчитан пропавшим` : c.diff < 0 ? 'Исчезло меньше, чем найдено. Возможно, в выгрузке появились новые приёмы или человека добавили в наш отчёт вручную' : '');
   const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
     MONN = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
   const C = { dark: 'FF0B5D47', soft: 'FFE2EFEA', line: 'FFC9D5D0', ink: 'FF16211C', mu: 'FF66756E', bad: 'FFB0271C', bads: 'FFFDEBE8', tot: 'FFFFF1B8', white: 'FFFFFFFF' };
@@ -174,6 +182,20 @@ window.Export = (() => {
         line(r, [i + 1, { text: dmy(x.d), hyperlink: `#'${tab(x.d)}'!A1` }, [x.whole ? 'В выгрузке нет всего дня' : x.part.length ? `Ещё у ${x.part.length} нет части приёмов` : '', x.twin.length ? `Имя записано по-разному: ${x.twin.length}` : '', offText(x)].filter(Boolean).join('. ') || null, x.a, x.b, x.lost.length, x.sum.b, x.sum.l, x.sum.d, x.extra.length], { at: { 1: { link: true, bold: true, color: C.dark }, 5: x.lost.length ? { bold: true, color: C.bad, bg: C.bads } : {} } });
       });
     total(++r, 'Всего', from, { F: rec, G: eat('b'), H: eat('l'), I: eat('d'), J: cmp.reduce((a, x) => a + x.extra.length, 0) });
+    /* контроль */
+    r += 2;
+    part(r++, 'Контроль: сколько приёмов исчезло из выгрузки и сколько найдено');
+    head(ws, r, ['№', 'Дата', 'Результат', 'Было при скачивании', 'Сейчас в выгрузке', 'Исчезло', 'Найдено', 'Повторы', 'Разница', 'Пояснение']);
+    from = r + 1;
+    cmp.forEach((x, i) => {
+      const c = x.ctl;
+      r++;
+      if (c.no) return line(r, [i + 1, dmy(x.d), 'Не проверить', null, null, null, null, null, null, ctlText(x).replace('не проверить: ', '')], { color: C.mu });
+      line(r, [i + 1, dmy(x.d), c.diff ? 'Не сходится' : 'Сходится', c.was, c.now, c.gone, c.seen, c.twice, c.diff, ctlWhy(c) || null], { at: { 2: { bold: true, color: c.diff ? C.bad : C.dark }, 8: c.diff ? { bold: true, color: C.bad, bg: C.bads } : {} } });
+      if (c.diff) ws.getRow(r).height = 50;
+    });
+    const ck = (k) => cmp.reduce((a, x) => a + (x.ctl[k] || 0), 0);
+    total(++r, 'Всего', from, { D: ck('was'), E: ck('now'), F: ck('gone'), G: ck('seen'), H: ck('twice'), I: ck('diff') });
     /* по дням */
     for (const x of cmp) {
       const like = x.lost.some((p) => p.like || p.src || p.add),
@@ -203,5 +225,5 @@ window.Export = (() => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  return { build, save, runs, added };
+  return { build, save, runs, added, ctlText, ctlWhy };
 })();

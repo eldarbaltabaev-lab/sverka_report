@@ -64,7 +64,7 @@ window.Export = (() => {
         c(8 + j * 2, p[m] || null, { al: 'center' });
         c(9 + j * 2, p[m] ? 1 : x.off?.includes(m) ? null : 0, { al: 'center', color: p[m] ? C.ink : C.mu });
       });
-      if (like) c(14, [p.src && `С листа «${p.src}»`, p.like && `В выгрузке в то же время есть «${p.like}»`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
+      if (like) c(14, [p.src && `С листа «${p.src}»`, p.like && `В выгрузке в то же время есть «${p.like}»`, p.stray?.length && !x.lost.includes(p) && `В выгрузке в Out of time: ${p.stray.join(', ')}`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
       ws.getRow(q).height = 19;
     });
     r++;
@@ -163,13 +163,14 @@ window.Export = (() => {
     /* по дням */
     for (const x of cmp) {
       const like = x.lost.some((p) => p.like || p.src),
-        wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, 11, 4, 11, 4, 11, 4, ...(like ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
+        tail = x.part.some((p) => p.stray?.length),
+        wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, 11, 4, 11, 4, 11, 4, ...(like || tail ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
       title(wd, 1, 13, (x.lost.length ? `${long(x.d)}: в выгрузке нет ${x.lost.length % 10 === 1 && x.lost.length % 100 !== 11 ? x.lost.length + ' человека' : x.lost.length + ' человек'}` : `${long(x.d)}: все люди на месте`) + (offText(x) ? `. ${offText(x)}` : ''), x.lost.length ? C.bad : C.dark);
       let q = 2;
       if (x.lost.length) q = table(wd, 2, x.lost, x, like) + 2;
       if (x.part.length) {
         title(wd, q, 13, `Человек в выгрузке есть, но пропал приём пищи: ${x.part.length}`);
-        table(wd, q + 1, x.part, x);
+        table(wd, q + 1, x.part, x, tail);
       }
     }
     const m = [...new Set(cmp.map((x) => x.d.slice(0, 7)))].map((k) => `${MONN[+k.slice(5) - 1]} ${k.slice(0, 4)}`).join(', ');

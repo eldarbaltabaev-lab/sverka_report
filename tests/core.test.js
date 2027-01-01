@@ -138,6 +138,23 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   t('завтрак удалён, а человек с листа «Take Away» всё равно ищется', z.off.join() === 'b' && r.lost.map((p) => p.nm + p.b).join() === 'Timur Listov06:07:08', [z.off, r.lost]);
   t('столбцы на месте: сравниваются все три', !own(F.own(5, F.PEOPLE)).off.length);
 }
+/* «Out of time» в выгрузке: раскладываем по приёмам */
+{
+  const P = (nm, b, l, d, ot) => [nm, 'TOO RANO', 'SECURITY', '03-1-02-00007-25', b, l, d, ...(ot ? [ot] : [])],
+    full = ['Aa Bb', 'Cc Dd', 'Ee Ff', 'Gg Hh', 'Ii Jj', 'Kk Ll', 'Mm Nn'],
+    mine = own(F.own(5, [P(full[0], '04:45:10', '12:00:01', ''), P(full[1], '06:00:00', '11:20:33', ''), P(full[2], '', '12:10:00', '16:58:00'), P(full[3], '04:00:00', '12:00:00', '17:00:00'), P(full[4], '06:00:00', '', '20:30:00'), P(full[5], '04:30:00', '', '16:30:00'), P(full[6], '05:10:00', '', '')]));
+  const run = (o) =>
+    C.compare({ '2026-12-05': mine }, [site(F.site([[5, [P(full[0], '', '12:00:01', '', '04:45:10'), P(full[1], '06:00:00', '', '', '11:20:33'), P(full[2], '', '12:10:00', '', '16:58:00'), P(full[3], '', '', '', '04:00:00, 12:00:00\n17:00:00'), P(full[4], '06:00:00', '', '', '20:30:00'), P(full[5], '', '', '', '4:30:00 AM / 4:30:00 PM'), P(full[6], '05:10:00', '', '', '04:50:00')]]], o))]).days[0];
+  for (const outName of ['4.Out of time', 'Out of\nTime', 'OUT-OF-TIME']) {
+    const r = run({ outName });
+    t('Out of time разложен по завтраку, обеду и ужину: ' + JSON.stringify(outName), !r.lost.length && !r.extra.length && r.part.map((p) => p.nm).join() === full[4] && r.part[0].d === '20:30:00' && r.part[0].stray.join() === '20:30:00', r.part);
+  }
+  const f = site(F.site([[5, [P('Aa Bb', '06:00:00', '', '', '04:50:00'), P('Cc Dd', '', '', '', 4.5 / 24), P('Ee Ff', '', '', '', '14:00:00')]]]));
+  t('приём из своего столбца главнее, время числом читается, время вне промежутков названо', f.rows[0].b === '06:00:00' && !f.rows[0].early.b && f.rows[1].b === '04:30:00' && f.rows[1].early.b === '04:30:00' && f.rows[2].stray.join() === '14:00:00' && !f.rows[2].b && !f.rows[2].l && !f.rows[2].d, f.rows);
+  const noB = own(F.cut(F.own(5, F.PEOPLE), /breakfast/i));
+  const r = C.compare({ '2026-12-05': noB }, [site(F.site([[5, [...F.PEOPLE, P('Lena Rano', '', '', '', '04:40:00')]]]))]).days[0];
+  t('завтрак у нас удалён: завтрак из Out of time тоже не считается', !r.extra.length && r.hush === 1, r.extra);
+}
 t('Record узнан и не считается', C.read(F.record().buffer, 'Record').kind === 'record');
 let e = '';
 try {

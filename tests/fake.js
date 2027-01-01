@@ -30,16 +30,17 @@ const own = (d, L, { num, date = {}, side } = {}) => {
   A.push([...z, L[0][1], 'Total', '', '', `${p2(d)}.12.2026`, 1, 1, '', 1, '', 1, ''], [...z, null, 'Grand Total', '', '', `${p2(d)}.12.2026`, s[0] + s[1] + s[2], s[0], '', s[1], '', s[2], '']);
   return X(`Meals_report_by_company_${p2(d)}.12.2026.xlsx`, fmt(book({ 'Meals report by company (Securi': A, ...(Array.isArray(side) ? { 'Take Away': [['Take away'], ...side] } : side || {}) })));
 };
-/* выгрузка: дни [[число, люди]]. byMan — по людям, имя только в первой из его строк */
-const site = (D, { from = D[0][0], to = D[D.length - 1][0], byMan } = {}) => {
+/* восьмое значение у человека — время в столбце «Out of time»; столбец появляется, только если оно у кого-то есть.
+   выгрузка: дни [[число, люди]]. byMan — по людям, имя только в первой из его строк */
+const site = (D, { from = D[0][0], to = D[D.length - 1][0], byMan, outName = '4.Out of time' } = {}) => {
   const A = [
     [null, null, null, null, 'Meals Report'],
     [null, null, null, null, `From 12/${from}/2026 to 12/${to}/2026`],
     [day(from), null, '', null, null, '', '', null, '', 'Total: 1'],
-    ['№ ', 'Full Name', 'Personnel Number', '', '', 'Organization', 'Department', '', 'Cost Code', 'Date', 'Nb Meals', '1.Breakfast', '', '2.Lunch', '', '3.Dinner', ''],
+    ['№ ', 'Full Name', 'Personnel Number', '', '', 'Organization', 'Department', '', 'Cost Code', 'Date', 'Nb Meals', '1.Breakfast', '', '2.Lunch', '', '3.Dinner', '', ...(D.some(([, L]) => L.some((r) => r[7])) ? [outName, ''] : [])],
   ];
   const T = 'Tripod_1 Canteen',
-    row = (n, r, d, blank) => [n, blank ? '' : r[0], '0', '', '', blank ? '' : r[1], r[2], '', r[3], new Date(2026, 11, d), nb(r), r[4], r[4] && T, r[5], r[5] && T, r[6], r[6] && T];
+    row = (n, r, d, blank) => [n, blank ? '' : r[0], '0', '', '', blank ? '' : r[1], r[2], '', r[3], new Date(2026, 11, d), nb(r), r[4], r[4] && T, r[5], r[5] && T, r[6], r[6] && T, ...(r[7] ? [r[7], T] : [])];
   let n = 0;
   if (byMan) D[0][1].forEach((r) => D.forEach(([d, L], i) => A.push(row(++n, L.find((x) => x[0] === r[0]), d, i > 0))));
   else

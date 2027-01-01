@@ -238,6 +238,32 @@ const t = (n, c, x) => {
       const q = w2.getWorksheet('03.12'),
         q3 = q.getRow(3);
       t('и в Excel: завтрак пустой, приёмов два, в заголовке пояснение', q3.getCell(8).value === null && q3.getCell(9).value === null && q3.getCell(7).value === 2 && q3.getCell(10).value === '12:53:39' && /завтрак: нет в нашем отчёте, не сравнивается/.test(q.getCell('A1').value), [q.getCell('A1').value, q3.values]);
+      /* «Out of time» в выгрузке */
+      const R = F.PEOPLE.map((r) => [...r]);
+      R[0][4] = '04:45:10';
+      R[1][6] = '20:30:00';
+      const S = R.map((r) => [...r]);
+      S[0].splice(4, 1, '');
+      S[0][7] = '04:45:10';
+      S[1].splice(6, 1, '', '20:30:00');
+      await p.click('[data-clear="own"]');
+      await p.click('[data-clear="site"]');
+      await p.setInputFiles('#f-own', [F.own(4, R)]);
+      await wait(p);
+      await p.setInputFiles('#f-site', [F.site([[4, S]])]);
+      await p.waitForSelector('.sum');
+      await p.waitForTimeout(900);
+      const ot = [await txt(p, '#notes'), await txt(p, '#body')];
+      t('Out of time: сказано, сколько разложено и какое время не подошло', /разложено по приёмам: завтрак 1\./.test(ot[0]) && /не подходит ни к одному приёму: 1/.test(ot[0]) && (await p.locator('.stray li').textContent()) === '04.12: Ivan Primerov, 20:30:00', ot);
+      t('человек с ранним завтраком не числится с пропавшим приёмом', /пропал приём пищи: 1/.test(ot[1]) && !/Aidar Testov/.test(ot[1]) && /Ivan Primerov в выгрузке в Out of time: 20:30:00/.test(ot[1]), ot[1]);
+      const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
+        w3 = new EJ.Workbook();
+      await d3.saveAs(f);
+      await w3.xlsx.load(fs.readFileSync(f));
+      fs.unlinkSync(f);
+      const all3 = [];
+      w3.getWorksheet('04.12').eachRow((x) => all3.push(x.values.join('|')));
+      t('и в Excel так же', all3.some((x) => /Ivan Primerov.*В выгрузке в Out of time: 20:30:00/.test(x)) && !all3.some((x) => /Aidar Testov/.test(x)), all3);
       await p.click('#theme');
       await p.reload();
       t('выбранная тема запоминается', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark');

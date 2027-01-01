@@ -61,13 +61,32 @@
       return L.some((v) => typeof v === 'string' && TOTAL.test(v)) || (L.some(isNum) && L.every((v) => isNum(v) || !!iso(v)));
     };
 
+  /* столбец «Out of time»: человек пробился раньше, чем открылся приём, и турникет записал время отдельно.
+     Раскладываем по приёмам: 4–5 часов — завтрак, 11–12 — обед, 16–17 — ужин. Границы включены, последняя — до конца минуты */
+  const EARLY = { b: ['04:00:00', '05:00:59'], l: ['11:00:00', '12:00:59'], d: ['16:00:00', '17:00:59'] };
+  const times = (v) => {
+    const s = typeof v === 'string' ? v : time(v); // в ячейке бывает несколько времён сразу
+    return [...s.matchAll(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]m)?/gi)].map(([, h, m, c, ap]) => `${p2(ap ? (+h % 12) + (/p/i.test(ap) ? 12 : 0) : +h)}:${m}:${c || '00'}`);
+  };
+  /* eat — приёмы из своих столбцов, дополняем на месте. early — что взято из «Out of time», stray — время, которое не попало ни в один промежуток */
+  const spread = (r, X, eat) => {
+    const early = {},
+      stray = [];
+    for (const t of X.ot.flatMap((j) => times(r[j]))) {
+      const m = MEALS.map(([k]) => k).find((k) => EARLY[k][0] <= t && t <= EARLY[k][1]);
+      if (!m) stray.push(t);
+      else if (!eat[m]) early[m] = eat[m] = t;
+    }
+    return { early, stray };
+  };
+
   /* где в листе таблица: строка с Full Name и Cost Code */
   const head = (A) => {
     const h = A.findIndex((r) => r.some((c) => /cost ?code|кост.?код/i.test(c ?? '')) && r.some((c) => MEALS.some(([, re]) => re.test(String(c ?? '').toLowerCase()))));
     if (h < 0) return null;
     const H = A[h].map((c) => String(c ?? '').toLowerCase()),
       ix = (re) => H.findIndex((c) => re.test(c));
-    return { h, H, nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...Object.fromEntries(MEALS.map(([k, re]) => [k, ix(re)])) };
+    return { h, H, ot: H.flatMap((c, j) => (/out\W*of\W*time|вне\W*врем/.test(c) ? [j] : [])), nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...Object.fromEntries(MEALS.map(([k, re]) => [k, ix(re)])) };
   };
 
   /* остальные листы нашего файла («Take Away», «Ошибка выгрузки», «Лист1»): их ведут руками, шапка есть не всегда, впереди бывает номер.
@@ -107,6 +126,7 @@
         eat = {};
       if (/^((sub|grand)\s*)?total$/i.test(nm) || /^((sub|grand)\s*)?total$/i.test(s(q.o))) continue;
       MEALS.forEach(([m]) => (eat[m] = q[m] < 0 ? '' : clock(r[q[m]]) || (q.two && (r[q[m] + 1] === 1 || r[q[m] + 1] === '1') ? 'да' : '')));
+      if (X && X.nm >= 0) spread(r, X, eat);
       const any = eat.b || eat.l || eat.d,
         dated = q.dt >= 0 && isDay(r[q.dt]);
       if (!man(nm)) {
@@ -164,7 +184,8 @@
         /* после времени бывает столбец 1/0: единица без времени — тоже приём */
         eat[k] = j < 0 ? '' : time(r[j]) || (!X.H[j + 1] && r[j + 1] === 1 ? 'да' : '');
       });
-      const any = eat.b || eat.l || eat.d,
+      const out = spread(r, X, eat),
+        any = eat.b || eat.l || eat.d || out.stray.length,
         raw = X.dt < 0 ? null : r[X.dt];
       let nm = t[0],
         o = t[1];
@@ -174,7 +195,7 @@
         if (any) bad.push({ row: i + r0, why: 'есть приёмы пищи, но нет имени' });
         continue;
       }
-      const p = { nm, k: key(nm), o, dep: String(r[X.dep] ?? '').trim(), c: String(r[X.c] ?? '').trim(), day: iso(raw), raw: raw instanceof Date ? '' : String(raw ?? '').trim(), row: i + r0, n: +r[X.n] || 0, ...eat };
+      const p = { nm, k: key(nm), o, dep: String(r[X.dep] ?? '').trim(), c: String(r[X.c] ?? '').trim(), day: iso(raw), raw: raw instanceof Date ? '' : String(raw ?? '').trim(), row: i + r0, n: +r[X.n] || 0, ...eat, ...out };
       if (p.nm === prev?.nm) ((p.dep = p.dep || prev.dep), (p.c = p.c || prev.c));
       rows.push(p);
       prev = p;
@@ -220,7 +241,8 @@
     split(f).map((o) => {
       /* приём, которого нет в нашем отчёте за день (столбец удалён или пуст у всех), из выгрузки тоже не берём: off. Смотрим только первый лист */
       const L = o.rows.filter((p) => !p.src);
-      return { ...o, off: MEALS.map(([m]) => m).filter((m) => !L.some((p) => p[m])) };
+      const off = MEALS.map(([m]) => m).filter((m) => !L.some((p) => p[m] && !p.early?.[m]));
+      return { ...o, off, rows: o.rows.map((p) => ({ ...p, ...Object.fromEntries(off.filter((m) => p.early?.[m]).map((m) => [m, ''])) })) };
     });
   const split = (f) => {
     const top = Object.entries(f.cnt).sort((a, b) => b[1] - a[1])[0],
@@ -298,8 +320,8 @@
           L.forEach((p) => lost.push({ ...p, like: free.get(sign(p))?.nm || '' }));
           continue;
         }
-        const gone = MEALS.map(([m]) => m).filter((m) => L.some((p) => p[m]) && !M.some((p) => p[m]));
-        if (gone.length) part.push({ ...L[0], b: '', l: '', d: '', ...Object.fromEntries(gone.map((m) => [m, L.find((p) => p[m])[m]])) });
+        const gone = on.filter((m) => L.some((p) => p[m]) && !M.some((p) => p[m]));
+        if (gone.length) part.push({ ...L[0], b: '', l: '', d: '', ...Object.fromEntries(gone.map((m) => [m, L.find((p) => p[m])[m]])), stray: [...new Set(M.flatMap((p) => p.stray || []))] });
       }
       const s = (X2) => MEALS.reduce((a, [m]) => ((a[m] = X2.filter((p) => p[m]).length), (a.n += a[m]), a), { n: 0 });
       out.push({ d, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
@@ -338,5 +360,5 @@
     const firms = [...K.values()].map((e) => ({ ...e, who: e.who.size })).sort((a, b) => b.who - a.who || b.rec - a.rec || a.o.localeCompare(b.o));
     return { days: out, firms, people: [...P.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), noFile, noDate: one ? [] : noDate };
   };
-  return { read, ours, compare, cover, batch, same, key, iso, dmy, MEALS, NAMES, OFTEN };
+  return { read, ours, compare, cover, batch, same, key, iso, dmy, MEALS, NAMES, EARLY, OFTEN };
 });

@@ -236,6 +236,12 @@
         sk = R.days.filter((x) => x.skip);
       if (w.length) h.push(`<div class="note bad"><b>В выгрузке нет ни одного человека за ${w.map((x) => long(x.d)).join(', ')}.</b> Все люди из нашего отчёта за эти дни попали в пропавшие.</div>`);
       if (sk.length) h.push(`<div class="note">Выгрузка не охватывает эти дни, они не сравнивались: ${sk.map((x) => short(x.d)).join(', ')}</div>`);
+      /* «Out of time» в выгрузке: сколько разложено и что не попало ни в один промежуток */
+      const E = S.site.flatMap((f) => f.rows.filter((p) => p.day && f.take.has(p.day))),
+        early = MEALS.map(([m]) => [m, E.filter((p) => p.early?.[m]).length]).filter(([, n]) => n),
+        stray = E.filter((p) => p.stray?.length);
+      if (early.length) h.push(`<div class="note inf early"><b>Из столбца Out of time разложено по приёмам:</b> ${early.map(([m, n]) => `${Core.NAMES[m]} ${n}`).join(', ')}.</div>`);
+      if (stray.length) h.push(`<div class="note stray"><details><summary>В Out of time есть время, которое не подходит ни к одному приёму: ${stray.length}. Оно не учтено</summary><p>Завтрак с 4 до 5 часов, обед с 11 до 12, ужин с 16 до 17.</p>${ul(stray.map((p) => `${short(p.day)}: ${esc(p.nm)}, ${p.stray.join(', ')}`), 60)}</details></div>`);
       const offs = MEALS.map(([m]) => [m, R.days.filter((x) => x.off?.includes(m)).map((x) => x.d)]).filter(([, D]) => D.length);
       if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что в нашем отчёте такого столбца нет или он пустой: ${offs.map(([m, D]) => `${Core.NAMES[m]} ${Export.runs(D)}`).join('; ')}.</div>`);
       if (R.noFile.length) h.push(`<div class="note">Нет нашего отчёта за дни, которые есть в выгрузке: ${R.noFile.map(short).join(', ')}. Эти дни не проверены.</div>`);
@@ -246,7 +252,7 @@
   /* ── результат ── */
   const cell = (v) => `<td class="t">${v ? esc(v) : '<span class="no-t">—</span>'}</td>`,
     meals = (p) => MEALS.filter(([m]) => p[m]).length;
-  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${p.src ? `<small>с листа «${esc(p.src)}»</small>` : ''}${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это он.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
+  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${p.src ? `<small>с листа «${esc(p.src)}»</small>` : ''}${p.stray?.length && !like ? `<small class="like">в выгрузке в Out of time: ${p.stray.join(', ')}</small>` : ''}${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это он.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
   const HEAD = '<tr><th class="n">№</th><th>ФИО</th><th>Компания</th><th>Департамент</th><th>Кост-код</th><th>Завтрак</th><th>Обед</th><th>Ужин</th><th class="n">Приёмов</th></tr>';
   const hit = (p) => !S.q || key(p.nm + ' ' + p.o + ' ' + p.c).includes(key(S.q));
   function dayBox(x) {

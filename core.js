@@ -66,7 +66,7 @@
       const t = time(v);
       return /^\d{1,2}:\d{2}/.test(t) ? t : '';
     },
-    isDay = (v) => (v instanceof Date && v.getFullYear() > 2000) || (typeof v === 'number' && Number.isInteger(v) && v > 40000 && v < 60000) || (typeof v === 'string' && /^\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*$/.test(v) && !!iso(v)); // кост-код 03-1-02-04171-25 — не дата
+    isDay = (v) => (v instanceof Date && v.getFullYear() > 2000) || (typeof v === 'number' && Number.isInteger(v) && v > 40000 && v < 60000) || (typeof v === 'string' && /^\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*$/.test(v) && !!iso(v)); // кост-код вида 03-1-02-00001-25 — не дата
   const sideRows = (A, src, r0) => {
     const X = head(A),
       out = [],

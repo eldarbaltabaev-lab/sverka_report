@@ -5,6 +5,8 @@ window.Export = (() => {
   const { dmy, MEALS, NAMES, OFTEN } = Core;
   /* приёмы, которых нет в нашем отчёте за день: «завтрак не сравнивался» */
   const offText = (x) => (x.off?.length ? `${x.off.map((m) => NAMES[m]).join(', ')}: нет в нашем отчёте, не сравнивается` : '');
+  /* приём, дописанный с другого листа: «завтрак с листа «take away»» */
+  const added = (p) => Object.entries(p.add || {}).map(([m, n]) => `${NAMES[m]} с листа «${n}»`).join(', ');
   const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
     MONN = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
   const C = { dark: 'FF0B5D47', soft: 'FFE2EFEA', line: 'FFC9D5D0', ink: 'FF16211C', mu: 'FF66756E', bad: 'FFB0271C', bads: 'FFFDEBE8', tot: 'FFFFF1B8', white: 'FFFFFFFF' };
@@ -64,7 +66,7 @@ window.Export = (() => {
         c(8 + j * 2, p[m] || null, { al: 'center' });
         c(9 + j * 2, p[m] ? 1 : x.off?.includes(m) ? null : 0, { al: 'center', color: p[m] ? C.ink : C.mu });
       });
-      if (like) c(14, [p.as && `В выгрузке имя «${p.as}»`, p.src && `С листа «${p.src}»`, p.like && `В выгрузке в то же время есть «${p.like}»`, p.stray?.length && !x.lost.includes(p) && `В выгрузке в Out of time: ${p.stray.join(', ')}`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
+      if (like) c(14, [p.as && `В выгрузке имя «${p.as}»`, p.src && `С листа «${p.src}»`, p.add && added(p).replace(/^./, (c) => c.toUpperCase()), p.like && `В выгрузке в то же время есть «${p.like}»`, p.stray?.length && !x.lost.includes(p) && `В выгрузке в Out of time: ${p.stray.join(', ')}`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
       ws.getRow(q).height = 19;
     });
     if (!sums) return r;
@@ -174,8 +176,8 @@ window.Export = (() => {
     total(++r, 'Всего', from, { F: rec, G: eat('b'), H: eat('l'), I: eat('d'), J: cmp.reduce((a, x) => a + x.extra.length, 0) });
     /* по дням */
     for (const x of cmp) {
-      const like = x.lost.some((p) => p.like || p.src),
-        tail = x.part.some((p) => p.stray?.length),
+      const like = x.lost.some((p) => p.like || p.src || p.add),
+        tail = x.part.some((p) => p.stray?.length || p.add),
         two = x.twin.length,
         wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, 11, 4, 11, 4, 11, 4, ...(like || tail || two ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
       title(wd, 1, 13, (x.lost.length ? `${long(x.d)}: в выгрузке нет ${x.lost.length % 10 === 1 && x.lost.length % 100 !== 11 ? x.lost.length + ' человека' : x.lost.length + ' человек'}` : `${long(x.d)}: все люди на месте`) + (offText(x) ? `. ${offText(x)}` : ''), x.lost.length ? C.bad : C.dark);
@@ -201,5 +203,5 @@ window.Export = (() => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  return { build, save, runs };
+  return { build, save, runs, added };
 })();

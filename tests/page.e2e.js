@@ -238,6 +238,24 @@ const t = (n, c, x) => {
       const q = w2.getWorksheet('03.12'),
         q3 = q.getRow(3);
       t('и в Excel: завтрак пустой, приёмов два, в заголовке пояснение', q3.getCell(8).value === null && q3.getCell(9).value === null && q3.getCell(7).value === 2 && q3.getCell(10).value === '12:53:39' && /завтрак: нет в нашем отчёте, не сравнивается/.test(q.getCell('A1').value), [q.getCell('A1').value, q3.values]);
+      /* завтрак человека с первого листа записан на «take away» */
+      await p.click('[data-clear="own"]');
+      await p.click('[data-clear="site"]');
+      const Z = ['Zavtrak Otdelno', 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25'];
+      await p.setInputFiles('#f-own', [F.own(9, [...F.PEOPLE, [...Z, '', '', '18:10:10']], { side: { 'take away': [[...Z, '09.12.2026', 1, '06:07:08', 1]] } })]);
+      await wait(p);
+      await p.setInputFiles('#f-site', [F.site([[9, F.PEOPLE]])]);
+      await p.waitForSelector('#notes .plus');
+      await p.waitForTimeout(900);
+      const pl = [await txt(p, '.sum'), await txt(p, '#body'), await p.locator('#notes .plus').textContent()];
+      t('завтрак с «take away» посчитан человеку с первого листа', /^1 человек пропал 1 пропаж за все дни 2 приёмов/.test(pl[0]) && /Zavtrak Otdelno завтрак с листа «take away» .* 06:07:08 — 18:10:10 2/.test(pl[1]) && /09\.12: Zavtrak Otdelno, завтрак 06:07:08, лист «take away»/.test(pl[2]), pl);
+      const [d5] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
+        w5 = new EJ.Workbook();
+      await d5.saveAs(f);
+      await w5.xlsx.load(fs.readFileSync(f));
+      fs.unlinkSync(f);
+      const r5 = w5.getWorksheet('09.12').getRow(3);
+      t('и в Excel: два приёма и пояснение', r5.getCell(7).value === 2 && r5.getCell(8).value === '06:07:08' && r5.getCell(14).value === 'Завтрак с листа «take away»', r5.values);
       /* имя записано по-разному: один такой человек и один по-настоящему пропавший */
       await p.click('[data-clear="own"]');
       await p.click('[data-clear="site"]');

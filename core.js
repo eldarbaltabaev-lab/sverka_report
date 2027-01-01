@@ -291,7 +291,30 @@
       /* приём, которого нет в нашем отчёте за день (столбец удалён или пуст у всех), из выгрузки тоже не берём: off. Смотрим только первый лист */
       const L = o.rows.filter((p) => !p.src);
       const off = MEALS.map(([m]) => m).filter((m) => !L.some((p) => p[m] && !p.early?.[m]));
-      return { ...o, off, rows: o.rows.map((p) => ({ ...p, ...Object.fromEntries(off.filter((m) => p.early?.[m]).map((m) => [m, ''])) })) };
+      /* человек есть на первом листе, а приём записан на другом («take away»): дописываем приём ему. Если такой приём на первом листе уже есть, это повтор, не берём.
+         add — что и с какого листа дописано */
+      const main = group(L),
+        plus = new Map();
+      for (const q of o.more || []) {
+        if (!main.has(q.k)) continue;
+        const e = plus.get(q.k) || {},
+          miss = MEALS.map(([m]) => m).filter((m) => q[m] && !e[m] && !off.includes(m) && !main.get(q.k).some((p) => p[m]));
+        if (!miss.length) continue;
+        if (q.day && q.day !== o.day) {
+          if (!f.days.includes(q.day)) o.notes.push({ row: q.row, nm: q.nm, why: `лист «${q.src}»: дата ${dmy(q.day)}, а файл за ${dmy(o.day)}. Приём не учтён` });
+          continue;
+        }
+        miss.forEach((m) => (e[m] = { t: q[m], src: q.src }));
+        plus.set(q.k, e);
+      }
+      const rows = o.rows.map((p) => {
+        const r = { ...p, ...Object.fromEntries(off.filter((m) => p.early?.[m]).map((m) => [m, ''])) },
+          e = !p.src && plus.get(p.k);
+        if (!e) return r;
+        plus.delete(p.k); // имя на первом листе стоит дважды — дописываем один раз
+        return { ...r, ...Object.fromEntries(Object.entries(e).map(([m, x]) => [m, x.t])), add: Object.fromEntries(Object.entries(e).map(([m, x]) => [m, x.src])) };
+      });
+      return { ...o, off, rows };
     });
   const split = (f) => {
     const top = Object.entries(f.cnt).sort((a, b) => b[1] - a[1])[0],

@@ -230,6 +230,8 @@
     if (bad.length) h.push(`<div class="note"><b>Строки с неточностями: ${bad.length}.</b> Люди с неверной датой всё равно учтены в дне своего файла.${ul(bad)}</div>`);
     const add = Object.keys(S.own).sort().flatMap((d) => S.own[d].rows.filter((p) => p.src).map((p) => `${short(d)}: ${esc(p.nm)}, ${esc(p.o)}, лист «${esc(p.src)}»`));
     if (add.length) h.push(`<div class="note inf more"><details><summary>С других листов добавлено: ${add.length}. На первом листе этих людей нет, поэтому они тоже ищутся в выгрузке</summary><ul>${add.map((x) => `<li>${x}</li>`).join('')}</ul></details></div>`);
+    const plus = Object.keys(S.own).sort().flatMap((d) => S.own[d].rows.filter((p) => p.add).map((p) => `${short(d)}: ${esc(p.nm)}, ${Object.entries(p.add).map(([m, n]) => `${Core.NAMES[m]} ${esc(p[m])}, лист «${esc(n)}»`).join('; ')}`));
+    if (plus.length) h.push(`<div class="note inf plus"><details><summary>Людям с первого листа дописаны приёмы с других листов: ${plus.length}</summary><ul>${plus.map((x) => `<li>${x}</li>`).join('')}</ul></details></div>`);
     if (R) {
       if (R.noDate.length) h.push(`<div class="note bad"><b>В выгрузке нет даты у строк: ${R.noDate.length}.</b> Эти люди не участвуют в сравнении.${ul(R.noDate.map((p) => `строка ${p.row}: ${esc(p.nm)}`))}</div>`);
       const w = R.days.filter((x) => x.whole),
@@ -260,7 +262,7 @@
   /* ── результат ── */
   const cell = (v) => `<td class="t">${v ? esc(v) : '<span class="no-t">—</span>'}</td>`,
     meals = (p) => MEALS.filter(([m]) => p[m]).length;
-  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${p.src ? `<small>с листа «${esc(p.src)}»</small>` : ''}${p.stray?.length && !like ? `<small class="like">в выгрузке в Out of time: ${p.stray.join(', ')}</small>` : ''}${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это один человек.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
+  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${p.src ? `<small>с листа «${esc(p.src)}»</small>` : ''}${p.add ? `<small>${esc(Export.added(p))}</small>` : ''}${p.stray?.length && !like ? `<small class="like">в выгрузке в Out of time: ${p.stray.join(', ')}</small>` : ''}${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это один человек.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
   const HEAD = '<tr><th class="n">№</th><th>ФИО</th><th>Компания</th><th>Департамент</th><th>Кост-код</th><th>Завтрак</th><th>Обед</th><th>Ужин</th><th class="n">Приёмов</th></tr>';
   /* имя, в котором выделены буквы, отличающиеся от другого имени */
   const mark = (a, b) => {

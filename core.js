@@ -74,8 +74,8 @@
 
   /* столбец «Out of time»: человек пробился раньше или позже приёма, и турникет записал время отдельно.
      Раскладываем по времени. Границы включены, последняя — до конца минуты. Ночной обед переходит через полночь, поэтому у него два куска */
-  const EARLY = { b: [['04:00:00', '11:00:59']], l: [['11:15:00', '15:30:59']], d: [['16:00:00', '23:00:59']], nl: [['23:30:00', '23:59:59'], ['00:00:00', '03:30:59']] };
-  const WHEN = Object.fromEntries(MEALS.map(([k]) => [k, `с ${EARLY[k][0][0].slice(0, 5)} до ${EARLY[k].at(-1)[1].slice(0, 5)}`])), // «с 23:30 до 03:30», для текста на странице
+  const EARLY = { b: [['04:00:00', '11:00:59']], l: [['11:15:00', '15:30:59']], d: [['16:00:00', '23:00:59']], nl: [['23:10:00', '23:59:59'], ['00:00:00', '03:30:59']] };
+  const WHEN = Object.fromEntries(MEALS.map(([k]) => [k, `с ${EARLY[k][0][0].slice(0, 5)} до ${EARLY[k].at(-1)[1].slice(0, 5)}`])), // «с 23:10 до 03:30», для текста на странице
     mealAt = (t) => MEALS.map(([k]) => k).find((k) => EARLY[k].some(([a, b]) => a <= t && t <= b));
   const times = (v) => {
     const s = typeof v === 'string' ? v : time(v); // в ячейке бывает несколько времён сразу
@@ -405,10 +405,15 @@
     }
     return p[b.length];
   };
-  /* похожие имена: отличие в 1–2 буквы, у совсем коротких — в одну */
+  /* в одном из имён есть ещё слово (вторая фамилия, отчество), а все остальные слова те же. Общих слов нужно хотя бы два */
+  const longer = (a, b) => {
+    const [x, y] = [a.split(' '), b.split(' ')].sort((p, q) => p.length - q.length);
+    return x.length > 1 && x.length < y.length && x.every((w) => y.includes(w) && y.splice(y.indexOf(w), 1));
+  };
+  /* похожие имена: отличие в 1–2 буквы, у совсем коротких — в одну, или лишнее слово. 0 — не похожи, меньше — ближе */
   const near = (a, b) => {
     const n = letters(a, b);
-    return n <= Math.min(2, Math.floor(Math.min(a.length, b.length) / 4)) ? n : 0;
+    return n <= Math.min(2, Math.floor(Math.min(a.length, b.length) / 4)) ? n : longer(a, b) ? 3 : 0;
   };
   const compare = (days, exp) => {
     const E = exp.flatMap((f) => f.rows),
@@ -439,7 +444,7 @@
         alone = [...B.keys()].filter((k) => !A.has(k) && !hush.has(k)),
         free = new Map();
       alone.forEach((k) => B.get(k).forEach((p) => on.some((m) => p[m]) && (free.get(sign(p)) || free.set(sign(p), []).get(sign(p))).push(p)));
-      /* имя записано по-разному: время всех приёмов совпало до секунды и имя отличается на 1–2 буквы. Это один человек, пропавшим не считаем.
+      /* имя записано по-разному: время всех приёмов совпало до секунды, а имя отличается на 1–2 буквы или лишним словом. Это один человек, пропавшим не считаем.
          Если подходят двое, не гадаем: человек остаётся в пропавших с подсказкой */
       const pair = new Map(),
         taken = {};
@@ -472,7 +477,7 @@
       const now = E.filter((p) => p.day === d).reduce((n, p) => n + p.cnt, 0),
         twice = [...new Set(lost.map((p) => p.k))].reduce((n, k) => n + (f.rep?.get(k) || 0), 0),
         seen = s(lost).n + s(part).n,
-        ctl = f.was == null ? { no: 'total' } : blind ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice };
+        ctl = f.was == null ? { no: 'total' } : blind ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, like: s(lost.filter((p) => p.like)).n, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice };
       out.push({ d, ctl, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();

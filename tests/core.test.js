@@ -266,12 +266,12 @@ for (const noDate of [false, true]) {
     const r = run({ outName });
     t('Out of time разложен по завтраку, обеду и ужину: ' + JSON.stringify(outName), !r.lost.length && !r.extra.length && r.part.map((p) => p.nm).join() === full[4] && r.part[0].d === '15:45:00' && r.part[0].stray.join() === '15:45:00', r.part);
   }
-  const f = site(F.site([[5, [P('Aa Bb', '06:00:00', '', '', '04:50:00'), P('Cc Dd', '', '', '', 4.5 / 24), P('Ee Ff', '', '', '', '23:10:00')]]]));
-  t('приём из своего столбца главнее, время числом читается, время вне промежутков названо', f.rows[0].b === '06:00:00' && !f.rows[0].early.b && f.rows[1].b === '04:30:00' && f.rows[1].early.b === '04:30:00' && f.rows[2].stray.join() === '23:10:00' && !f.rows[2].b && !f.rows[2].l && !f.rows[2].d, f.rows);
+  const f = site(F.site([[5, [P('Aa Bb', '06:00:00', '', '', '04:50:00'), P('Cc Dd', '', '', '', 4.5 / 24), P('Ee Ff', '', '', '', '23:05:00')]]]));
+  t('приём из своего столбца главнее, время числом читается, время вне промежутков названо', f.rows[0].b === '06:00:00' && !f.rows[0].early.b && f.rows[1].b === '04:30:00' && f.rows[1].early.b === '04:30:00' && f.rows[2].stray.join() === '23:05:00' && !f.rows[2].b && !f.rows[2].l && !f.rows[2].d, f.rows);
   const noB = own(F.cut(F.own(5, F.PEOPLE), /breakfast/i));
   const r = C.compare({ '2026-12-05': noB }, [site(F.site([[5, [...F.PEOPLE, P('Lena Rano', '', '', '', '04:40:00')]]]))]).days[0];
   /* границы промежутков: каждая входит до конца своей минуты, время между ними ничьё */
-  const edge = { '04:00:00': 'b', '11:00:59': 'b', '11:01:00': '', '11:14:59': '', '11:15:00': 'l', '15:30:59': 'l', '15:31:00': '', '15:59:59': '', '16:00:00': 'd', '23:00:59': 'd', '23:01:00': '', '23:29:59': '', '23:30:00': 'nl', '23:59:59': 'nl', '00:00:00': 'nl', '03:30:59': 'nl', '03:31:00': '', '03:59:59': '' },
+  const edge = { '04:00:00': 'b', '11:00:59': 'b', '11:01:00': '', '11:14:59': '', '11:15:00': 'l', '15:30:59': 'l', '15:31:00': '', '15:59:59': '', '16:00:00': 'd', '23:00:59': 'd', '23:01:00': '', '23:09:59': '', '23:10:00': 'nl', '23:29:10': 'nl', '23:59:59': 'nl', '00:00:00': 'nl', '03:30:59': 'nl', '03:31:00': '', '03:59:59': '' },
     got = site(F.site([[5, Object.keys(edge).map((x, i) => P(`Aa ${String.fromCharCode(65 + i)}bb`, '', '', '', x))]])).rows;
   t('границы «Out of time»', got.map((p) => C.MEALS.map(([m]) => m).filter((m) => p[m]).join()).join('|') === Object.values(edge).join('|') && got.every((p, i) => !!p.stray.length === !Object.values(edge)[i]), got.map((p) => [p.stray, p.early]));
   t('завтрак у нас удалён: завтрак из Out of time тоже не считается', !r.extra.length && r.hush === 1, r.extra);
@@ -329,6 +329,23 @@ for (const noDate of [false, true]) {
   wb.utils.book_append_sheet(w, wb.utils.aoa_to_sheet([['Ii Jj', 'TOO NOCH', 'KITCHEN', '03-1-02-00008-25', '05.12.2026', 2, null, 0, null, 0, '00:50:00', 1, '18:05:00', 1]]), 'Ошибка выгрузки');
   const o = own({ ...B, buffer: Buffer.from(wb.write(w, { type: 'array', bookType: 'xlsx' })) }).rows.find((p) => p.nm === 'Ii Jj');
   t('лист без шапки: ночной обед и ужин на своих местах', o?.nl === '00:50:00' && o.d === '18:05:00' && !o.b && !o.l, o);
+}
+/* у нас две фамилии, в выгрузке одна (или наоборот), время до секунды то же: один человек */
+{
+  const P = (nm, b, l, d) => [nm, 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', b, l, d],
+    T = ['06:01:02', '', '18:03:04'],
+    go = (A, B) => C.compare({ '2026-12-05': own(F.own(5, A)) }, [site(F.site([[5, B]]))]).days[0],
+    nms = (X) => X.map((p) => p.nm).join();
+  for (const [a, b] of [['Zlata Zaglushkina Obrazcova', 'Zlata Zaglushkina'], ['Zlata Zaglushkina', 'Zlata Obrazcova Zaglushkina'], ['Zaglushkina Zlata Testovna', 'Zlata Zaglushkina']]) {
+    const r = go([P(a, ...T), ...F.PEOPLE], [P(b, ...T), ...F.PEOPLE]);
+    t(`лишнее слово в имени — один человек: ${a} / ${b}`, nms(r.twin) === a && r.twin[0].as === b && !r.lost.length && !r.extra.length && r.ctl.diff === 0, r);
+  }
+  let r = go([P('Zlata Zaglushkina Obrazcova', ...T), ...F.PEOPLE], [P('Zlata Zaglushkina', '06:01:03', '', T[2]), ...F.PEOPLE]);
+  t('лишнее слово, но время другое: человек пропал', nms(r.lost) === 'Zlata Zaglushkina Obrazcova' && !r.twin.length && !r.lost[0].like, r);
+  r = go([P('Zlata Zaglushkina', ...T), ...F.PEOPLE], [P('Zlata', ...T), ...F.PEOPLE]);
+  t('общее слово одно: не склеиваем, даём подсказку, контроль называет причину', nms(r.lost) === 'Zlata Zaglushkina' && r.lost[0].like === 'Zlata' && r.ctl.diff === -2 && r.ctl.like === 2, r);
+  r = go([P('Zlata Zaglushkina Obrazcova', ...T), ...F.PEOPLE], [P('Zlata Zaglushkina', ...T), P('Zlata Obrazcova', ...T), ...F.PEOPLE]);
+  t('подходят двое: не гадаем', nms(r.lost) === 'Zlata Zaglushkina Obrazcova' && !r.twin.length, r);
 }
 t('Record узнан и не считается', C.read(F.record().buffer, 'Record').kind === 'record');
 let e = '';

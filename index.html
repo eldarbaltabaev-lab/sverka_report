@@ -5,27 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Сверка Report: кто пропал из выгрузки</title>
 <meta name="description" content="Находит людей, которые есть в нашем отчёте по питанию, но пропали из выгрузки корпоративного сайта">
+<meta name="theme-color" content="#0a2c23">
+<script>
+  /* тема до первой отрисовки, чтобы страница не мигала: выбранная кнопкой или как в системе */
+  document.documentElement.dataset.theme = (() => { try { return localStorage.getItem('sverka-theme'); } catch { return null; } })() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
-<header class="top">
-  <h1>Кто пропал из выгрузки</h1>
-  <p>Берёт каждого человека из нашего отчёта и ищет его по имени в выгрузке корпоративного сайта за тот же день, как ВПР. Кого не нашёл, собирает в Excel.</p>
+<header class="hero">
+  <canvas id="scan" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <h1>Кто пропал <span>из выгрузки</span></h1>
+    <p>Берёт каждого человека из нашего отчёта и ищет его по имени в выгрузке корпоративного сайта за тот же день, как ВПР. Кого не нашёл, собирает в Excel.</p>
+  </div>
+  <button id="theme" title="Светлая или тёмная тема" aria-label="Светлая или тёмная тема"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>
 </header>
 <main>
   <section class="slots" aria-label="Файлы">
     <div class="slot" id="s-own" data-slot="own">
       <h2><span class="no">1</span>Наши отчёты</h2>
       <p>Ежедневные файлы Report с компьютера. Можно сразу все за месяц или добавлять по одному.</p>
-      <div class="st" data-st aria-live="polite">Перетащите файлы или папку сюда</div>
-      <div class="bar"><button class="b main" data-pick="f-own">Выбрать файлы</button><button class="b" data-pick="f-dir">Выбрать папку</button><button class="b quiet" data-clear="own" hidden>Убрать</button></div>
+      <div class="st" data-st aria-live="polite"></div>
+      <div class="bar"><button class="b main" data-pick="f-own">Выбрать файлы</button><button class="b" data-pick="f-dir">Выбрать папку</button><button class="b quiet" data-clear="own" hidden>Убрать все</button></div>
       <input type="file" id="f-own" multiple accept=".xlsx,.xls,.xlsm" hidden><input type="file" id="f-dir" webkitdirectory hidden>
     </div>
     <div class="slot" id="s-site" data-slot="site">
       <h2><span class="no">2</span>Выгрузка с корпоративного сайта</h2>
       <p>Meals report by company за месяц, как скачался, без правок.</p>
-      <div class="st" data-st aria-live="polite">Перетащите файл сюда</div>
+      <div class="st" data-st aria-live="polite"></div>
       <div class="bar"><button class="b main" data-pick="f-site">Выбрать файл</button><button class="b quiet" data-clear="site" hidden>Убрать</button></div>
       <input type="file" id="f-site" multiple accept=".xlsx,.xls,.xlsm" hidden>
     </div>
@@ -36,8 +45,9 @@
 <footer>Файлы читаются в вашем браузере и никуда не отправляются. Закроете страницу, и их здесь не останется.</footer>
 <script src="lib/xlsx-0.20.3.full.min.js"></script>
 <script src="lib/exceljs-4.4.0.min.js"></script>
-<script src="core.js?v=1"></script>
-<script src="export.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="core.js?v=2"></script>
+<script src="export.js?v=2"></script>
+<script src="fx.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

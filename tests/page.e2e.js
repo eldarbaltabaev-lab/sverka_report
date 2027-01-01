@@ -15,13 +15,13 @@ const t = (n, c, x) => {
   console.log((c ? '✓ ' : '✗ ') + n + (c || x === undefined ? '' : ' → ' + JSON.stringify(x).slice(0, 600)));
 };
 (async () => {
-  const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+  const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
   const s = http.createServer((q, r) => fs.readFile(path.join(ROOT, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]), (e, d) => (r.writeHead(e ? 404 : 200, { 'content-type': (T[path.extname(q.url.split('?')[0])] || 'text/html') + ';charset=utf-8' }), r.end(d || '')))).listen(0, '127.0.0.1');
   await new Promise((k) => s.on('listening', k));
   const b = await chromium.launch(),
     er = [];
   const open = async (o) => {
-    const c = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, ...o }),
+    const c = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, reducedMotion: 'reduce', ...o }),
       p = await c.newPage();
     p.on('pageerror', (e) => er.push(e.message));
     p.on('request', (r) => !r.url().startsWith('http://127.0.0.1') && !r.url().startsWith('blob:') && er.push('наружу: ' + r.url()));
@@ -186,6 +186,32 @@ const t = (n, c, x) => {
       t('телефон: страница не шире экрана', w <= 390, w);
       t('дни без нашего отчёта названы', /Нет нашего отчёта за дни/.test(await txt(p, '#notes')));
       if (SHOT) await p.screenshot({ path: SHOT + 'phone.png' });
+      await p.close();
+    })(),
+    (async () => {
+      /* с включёнными эффектами: числа доходят до верных, бросить файлы можно в любое место */
+      const p = await open({ reducedMotion: 'no-preference', colorScheme: 'light' });
+      const drop = (q, L) =>
+        p.evaluate(
+          ([q, L]) => {
+            const d = new DataTransfer();
+            L.forEach((f) => d.items.add(new File([Uint8Array.from(atob(f.b), (c) => c.charCodeAt(0))], f.name)));
+            const o = { bubbles: true, cancelable: true, dataTransfer: d };
+            document.querySelector(q).dispatchEvent(new DragEvent('dragover', o));
+            const lit = document.body.classList.contains('drag');
+            document.querySelector(q).dispatchEvent(new DragEvent('drop', o));
+            return lit;
+          },
+          [q, L.map((f) => ({ name: f.name, b: f.buffer.toString('base64') }))],
+        );
+      t('файл над страницей: слоты подсвечены', await drop('footer', [...M.ours.slice(0, 12), M.site]));
+      await p.waitForSelector('.sum');
+      await p.waitForTimeout(1100);
+      const s = await txt(p, '.sum');
+      t('брошено мимо слотов: всё разложено само, числа верные', /^2 человека пропали 12 пропаж за все дни 36 приёмов пищи 10 из 12/.test(s), s);
+      await p.click('#theme');
+      await p.reload();
+      t('выбранная тема запоминается', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark');
       await p.close();
     })(),
   ]);

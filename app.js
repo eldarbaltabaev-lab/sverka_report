@@ -4,6 +4,7 @@
     esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const { dmy, MEALS, key } = Core;
   const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const NOM = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
   const long = (d) => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1]}`,
     short = (d) => d.slice(8) + '.' + d.slice(5, 7);
   const pl = (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? b : c}`,
@@ -12,7 +13,7 @@
 
   /* own — наши дни: {день: {day, name, mt, rows, notes, bad, side}}, за день один файл.
      site — файлы выгрузки, take — дни, за которые отвечает каждый. no — дни, не принятые из-за двух файлов сразу: {own: {день: [файлы]}, site: …} */
-  const S = { own: {}, site: [], no: { own: {}, site: {} }, log: [], view: 'days', day: null, q: '', busy: 0 };
+  const S = { own: {}, site: [], no: { own: {}, site: {} }, log: [], view: 'days', day: null, q: '', busy: 0, live: { own: [], site: [] } };
   let R = null;
 
   /* ── загрузка: файлы накладываются на уже загруженные ── */
@@ -21,12 +22,13 @@
       other = list.length - L.length;
     if (!list.length || S.busy) return;
     S.log = [];
+    Fx.busy(true);
     const rec = [],
       moved = [],
       own = [],
       site = [];
     for (let i = 0; i < L.length; i++) {
-      S.busy = `Читаю ${i + 1} из ${L.length}…`;
+      S.busy = { k: slot, t: `Читаю ${i + 1} из ${L.length}…`, p: (i + 1) / L.length };
       slots();
       await new Promise((r) => setTimeout(r));
       const f = L[i];
@@ -39,12 +41,12 @@
           if (slot !== 'site') moved.push(f.name);
           else if (!x.site) S.log.push(['', `${f.name}: не похоже на выгрузку с корпоративного сайта (нет столбца Personnel Number). Проверьте, тот ли это файл.`]);
           const C = Core.cover(x);
-          if (C.length) site.push({ name: x.name, x, days: C });
+          if (C.length) site.push({ name: x.name, x, days: C }), (S.live.site = C);
           else S.log.push(['bad', `${f.name}: в выгрузке нет ни одной даты`]);
         } else {
           const D = Core.ours(x);
           if (!D.length) S.log.push(['bad', `${f.name}: не понятно, за какой день файл. Нужна дата в столбце Date или в имени файла.`]);
-          else own.push({ name: x.name, D, days: D.map((o) => o.day), mt: x.mt, n: (d) => D.find((o) => o.day === d).rows });
+          else S.live.own.push(...D.map((o) => o.day)), own.push({ name: x.name, D, days: D.map((o) => o.day), mt: x.mt, n: (d) => D.find((o) => o.day === d).rows });
         }
       } catch (e) {
         S.log.push(['bad', `${f.name}: ${/таблиц|столбц/.test(e.message) ? e.message : 'файл не открывается (' + e.message + ')'}`]);
@@ -84,12 +86,14 @@
       }),
     );
     if (ask.length) {
-      S.busy = 'Ответьте, заменить ли файлы';
+      S.busy = { k: slot, t: 'Ответьте, заменить ли файлы', p: 1 };
       slots();
     }
+    S.live = { own: [], site: [] };
     const yes = ask.length ? await askReplace(ask) : new Set(),
       keep = ask.filter((a) => !yes.has(a));
     S.busy = 0;
+    Fx.busy(false);
     const done = ask.length - keep.length;
     if (done) S.log.push(['inf', `Заменено: ${ask.filter((a) => yes.has(a)).map((a) => a.title).join(', ')}`]);
     if (keep.length) S.log.push(['inf', `Оставлены прежние файлы: ${keep.map((a) => a.title).join(', ')}`]);
@@ -179,8 +183,7 @@
   /* ── расчёт ── */
   function calc() {
     R = Object.keys(S.own).length && S.site.length ? Core.compare(S.own, S.site.map((f) => ({ ...f, rows: f.rows.filter((p) => !p.day || f.take.has(p.day)) }))) : null;
-    window._R = R;
-    draw();
+    draw(true);
   }
 
   /* ── слоты ── */
@@ -192,15 +195,30 @@
     if (own.length) for (let t = Date.parse(own[0]); t < Date.parse(own[own.length - 1]); t += 864e5) { const d = new Date(t).toISOString().slice(0, 10); if (!S.own[d]) gap.push(d); }
     /* список загруженного: можно убрать один файл */
     const list = (k, L) => (L.length ? `<details data-k="${k}" ${document.querySelector(`details[data-k="${k}"]`)?.open ? 'open' : ''}><summary>Показать файлы</summary><ul class="fl">${L.map(([id, t, x]) => `<li><span><b>${t}</b> ${esc(x)}</span><button class="x" data-rm="${k}" data-id="${esc(id)}" aria-label="Убрать: ${esc(t)}" title="Убрать">✕</button></li>`).join('')}</ul></details>` : '');
+    /* лента месяца: день загружен, не принят или пуст */
+    const on = { own: new Set(own), site: new Set(S.site.flatMap((f) => [...f.take])) },
+      MM = [...new Set([...on.own, ...on.site, ...S.live.own, ...S.live.site].map((d) => d.slice(0, 7)))].sort().slice(-4);
+    const tape = (k) =>
+      MM.map((m) => {
+        const n = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate();
+        return `<div class="tape" aria-hidden="true">${Array.from({ length: n }, (_, i) => {
+          const d = `${m}-${String(i + 1).padStart(2, '0')}`,
+            just = S.busy && !on[k].has(d) && S.live[k].includes(d);
+          return `<i class="${S.no[k][d] && !just ? 'no-d' : on[k].has(d) ? 'on' : just ? 'on' + (S.live[k].at(-1) === d || k === 'site' ? ' just' : '') : ''}" title="${short(d)}${S.no[k][d] ? ': не принят' : on[k].has(d) ? '' : ': не загружен'}">${i + 1}</i>`;
+        }).join('')}</div>`;
+      }).join('');
+    const empty = (t, n) => `<div class="empty"><span class="sheets">${'<i></i>'.repeat(n)}</span><span>${t}</span></div>`;
+    document.body.classList.toggle('work', !!(own.length || S.site.length || S.busy));
     const put = (id, full, html) => {
       const e = $('#s-' + id);
       e.classList.toggle('full', full);
-      e.querySelector('[data-st]').innerHTML = S.busy || html;
+      e.classList.toggle('next', !S.busy && !full && !!(own.length || S.site.length));
+      e.querySelector('[data-st]').innerHTML = S.busy?.k === id ? `<div><b>${S.busy.t}</b></div><div class="load"><u style="width:${S.busy.p * 100}%"></u></div>${tape(id)}` : html;
       e.querySelector('[data-clear]').hidden = !full;
       e.querySelectorAll('button').forEach((b) => (b.disabled = !!S.busy));
     };
-    put('own', !!own.length, own.length ? `<b>${files(n)}</b>, ${pl(own.length, 'день', 'дня', 'дней')}: ${range(own)}${gap.length ? `<br>Нет файлов за: ${Export.runs(gap)}` : ''}${list('own', own.map((d) => [d, short(d), S.own[d].name]))}` : 'Перетащите файлы или папку сюда');
-    put('site', !!S.site.length, S.site.length ? `<b>${files(S.site.length)}</b>: ${Export.runs([...new Set(S.site.flatMap((f) => [...f.take]))].sort())}, строк с людьми: ${S.site.reduce((a, f) => a + f.rows.filter((p) => f.take.has(p.day)).length, 0)}${list('site', S.site.map((f, i) => [i, Export.runs([...f.take].sort()), f.name]))}` : 'Перетащите файл сюда');
+    put('own', !!own.length, own.length || Object.keys(S.no.own).length ? `<div><b>${files(n)}</b>, ${pl(own.length, 'день', 'дня', 'дней')}${own.length ? ': ' + range(own) : ''}${gap.length ? `<br>Нет файлов за: ${Export.runs(gap)}` : ''}</div>${tape('own')}${list('own', own.map((d) => [d, short(d), S.own[d].name]))}` : empty('Перетащите файлы или папку сюда', 3));
+    put('site', !!S.site.length, S.site.length ? `<div><b>${files(S.site.length)}</b>: ${Export.runs([...new Set(S.site.flatMap((f) => [...f.take]))].sort())}, строк с людьми: ${S.site.reduce((a, f) => a + f.rows.filter((p) => f.take.has(p.day)).length, 0)}</div>${tape('site')}${list('site', S.site.map((f, i) => [i, Export.runs([...f.take].sort()), f.name]))}` : empty('Перетащите файл сюда', 1));
   }
 
   /* ── замечания: всё, что сайт прочитал не так, как ждёт человек ── */
@@ -224,7 +242,7 @@
   /* ── результат ── */
   const cell = (v) => `<td class="t">${v ? esc(v) : '<span class="no-t">—</span>'}</td>`,
     meals = (p) => MEALS.filter(([m]) => p[m]).length;
-  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${like && p.like ? `<small>В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это он.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
+  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это он.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
   const HEAD = '<tr><th class="n">№</th><th>ФИО</th><th>Компания</th><th>Департамент</th><th>Кост-код</th><th>Завтрак</th><th>Обед</th><th>Ужин</th><th class="n">Приёмов</th></tr>';
   const hit = (p) => !S.q || key(p.nm + ' ' + p.o + ' ' + p.c).includes(key(S.q));
   function dayBox(x) {
@@ -242,19 +260,22 @@
     if (S.view === 'people') {
       const L = R.people.filter(hit);
       return L.length
-        ? `<article class="box"><header><h2>Кто и сколько раз пропадал</h2><p>Красным: ${Core.OFTEN} дней и больше, таких ${R.people.filter((p) => p.often).length}</p></header><div class="sc"><table><tr><th class="n">№</th><th>ФИО</th><th>Компания</th><th>Кост-код</th><th class="n">Пропал дней</th><th class="n">Подряд</th><th class="n">Питался дней</th><th class="n">Приёмов</th><th>В какие дни</th></tr>${L.map((p, i) => `<tr class="${p.often ? 'often' : ''}"><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b></td><td>${esc(p.o)}</td><td class="t">${esc(p.c)}</td><td class="n"><b>${p.days.length}</b></td><td class="n">${p.run}</td><td class="n">${p.of}</td><td class="n">${p.n}</td><td>${Export.runs(p.days)}</td></tr>`).join('')}</table></div></article>`
-        : '<div class="note inf">Никого не найдено</div>';
+        ? `<article class="box"><header><h2>Кто и сколько раз пропадал</h2><p>Красным: ${Core.OFTEN} дней и больше, таких ${R.people.filter((p) => p.often).length}</p><p class="key"><span><i class="l"></i>пропал</span><span><i class="f"></i>нашёлся</span><span><i></i>не питался</span></p></header><div class="sc"><table><tr><th class="n">№</th><th>ФИО</th><th>Компания, кост-код</th><th class="n">Пропал дней</th><th class="n">Подряд</th><th class="n">Питался дней</th><th class="n">Приёмов</th><th>По дням</th></tr>${L.map((p, i) => `<tr class="${p.often ? 'often' : ''}"><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b></td><td>${esc(p.o)}<small>${esc(p.c)}</small></td><td class="n"><b>${p.days.length}</b></td><td class="n">${p.run}</td><td class="n">${p.of}</td><td class="n">${p.n}</td><td><div class="trail" style="--c:${C.length}" aria-hidden="true">${C.map((x) => `<i class="${p.days.includes(x.d) ? 'l' : p.ate.includes(x.d) ? 'f' : ''}" title="${short(x.d)}: ${p.days.includes(x.d) ? 'пропал' : p.ate.includes(x.d) ? 'нашёлся' : 'не питался'}"></i>`).join('')}</div>${Export.runs(p.days)}</td></tr>`).join('')}</table></div></article>`
+        : S.q ? '<div class="note inf">Никого не найдено</div>' : '<div class="note inf">Пропавших нет</div>';
     }
     if (S.view === 'firms') {
       const L = R.firms.filter((e) => !S.q || key(e.o).includes(key(S.q)));
-      return L.length ? `<article class="box"><div class="sc"><table><tr><th class="n">№</th><th>Компания</th><th class="n">Людей</th><th class="n">Пропаж за все дни</th><th class="n">Завтрак</th><th class="n">Обед</th><th class="n">Ужин</th><th class="n">Приёмов</th></tr>${L.map((e, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(e.o)}</b></td><td class="n"><b>${e.who}</b></td>${[e.rec, e.b, e.l, e.d, e.n].map((v) => `<td class="n">${v}</td>`).join('')}</tr>`).join('')}</table></div></article>` : '<div class="note inf">Ничего не найдено</div>';
+      const top = Math.max(...L.map((e) => e.rec));
+      return L.length ? `<article class="box"><header><h2>Из каких компаний</h2><p>Полоса показывает число пропаж за все дни</p></header><div class="sc"><table><tr><th class="n">№</th><th>Компания</th><th class="n">Людей</th><th class="n">Пропаж за все дни</th><th class="n">Завтрак</th><th class="n">Обед</th><th class="n">Ужин</th><th class="n">Приёмов</th></tr>${L.map((e, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(e.o)}</b><span class="meter" style="--h:${e.rec / top}"></span></td><td class="n"><b>${e.who}</b></td>${[e.rec, e.b, e.l, e.d, e.n].map((v) => `<td class="n">${v}</td>`).join('')}</tr>`).join('')}</table></div></article>` : `<div class="note inf">${S.q ? 'Ничего не найдено' : 'Пропавших нет'}</div>`;
     }
     const D = S.day ? C.filter((x) => x.d === S.day) : C.filter((x) => x.lost.length || x.part.length);
-    return D.map(dayBox).join('') || '<div class="note inf">Никого не найдено</div>';
+    return D.map(dayBox).join('') || (S.q ? '<div class="note inf">Никого не найдено</div>' : '');
   }
-  function draw() {
+  /* fresh — новый расчёт: столбики растут, числа набегают. При нажатии на день или вкладку меняется только таблица */
+  function draw(fresh) {
     slots();
-    notes();
+    if (fresh) notes();
+    $('#res').className = fresh ? 'fresh' : '';
     if (!R) {
       $('#res').innerHTML = Object.keys(S.own).length || S.site.length ? `<div class="note inf">Теперь добавьте ${Object.keys(S.own).length ? 'выгрузку с корпоративного сайта во второй слот' : 'наши отчёты в первый слот'}.</div>` : '';
       return;
@@ -267,18 +288,24 @@
       $('#res').innerHTML = '<div class="note bad"><b>Сравнить нечего:</b> у наших отчётов и выгрузки нет ни одного общего дня.</div>';
       return;
     }
-    const all = [...new Set([...R.days.map((x) => x.d), ...R.noFile])].sort();
+    const all = [...new Set([...R.days.map((x) => x.d), ...R.noFile])].sort(),
+      max = Math.max(1, ...C.map((x) => x.lost.length)),
+      mm = [...new Set(all.map((d) => d.slice(0, 7)))],
+      many = mm.length > 1,
+      months = mm.map((m) => `${NOM[+m.slice(5) - 1]} ${m.slice(0, 4)}`).join(', ');
     $('#res').innerHTML = `<section class="sum ${n ? '' : 'ok'}"><div class="hot"><strong>${n ? R.people.length : 0}</strong><span>${pl(R.people.length, 'человек пропал', 'человека пропали', 'человек пропало').replace(/^\d+ /, '')}</span></div><div><strong>${n}</strong><span>пропаж за все дни</span></div><div><strong>${m}</strong><span>приёмов пищи</span></div><div><strong>${C.filter((x) => x.lost.length).length} из ${C.length}</strong><span>дней с пропажами</span></div><button class="b main" id="dl">Скачать Excel</button>${n ? '<p>Пропажа: один человек не нашёлся в один день. Не нашёлся 10 дней, значит 10 пропаж.</p>' : ''}</section>${
-      n ? '' : `<div class="note inf"><b>Никто не пропал.</b> Все люди из нашего отчёта есть в выгрузке${part ? ', но у некоторых нет части приёмов пищи' : ''}.</div>`
+      n ? '' : `<div class="allok"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="currentColor" opacity=".18"/><path d="M13 25l8 8 15-17" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div><b>Никто не пропал.</b> Все люди из нашего отчёта есть в выгрузке${part ? ', но у некоторых нет части приёмов пищи' : ''}.</div></div>`
     }
-    <div class="days" role="group" aria-label="Дни">${all
-      .map((d) => {
-        const x = R.days.find((y) => y.d === d);
-        if (!x || x.skip) return `<div class="day none"><b>${short(d)}</b><i>${S.no.own[d] ? 'не принят' : x ? 'нет в выгрузке' : 'нет отчёта'}</i></div>`;
-        return `<button class="day ${x.lost.length ? 'hot' : 'ok'}" data-d="${d}" aria-pressed="${S.day === d}" title="${long(d)}: ${x.lost.length ? 'пропало ' + x.lost.length : 'все на месте'}"><b>${short(d)}</b><i>${x.lost.length || '✓'}</i></button>`;
+    <section class="chart"><header><h2>Пропало по дням, ${months}</h2><small>Нажмите на день, чтобы оставить только его</small></header><div class="days ${n ? '' : 'flat'}" role="group" aria-label="Дни" style="--c:${Math.max(all.length, 16)}">${all
+      .map((d, i) => {
+        const x = R.days.find((y) => y.d === d),
+          lab = `<b>${many ? +d.slice(8) + '.' + d.slice(5, 7) : +d.slice(8)}</b>`;
+        if (!x || x.skip) return `<div class="day none" style="--i:${i}" title="${long(d)}: ${S.no.own[d] ? 'файл не принят' : x ? 'нет в выгрузке' : 'нет нашего отчёта'}"><i>?</i><u></u>${lab}</div>`;
+        return `<button class="day ${x.lost.length ? 'hot' : 'ok'}" data-d="${d}" aria-pressed="${S.day === d}" style="--i:${i};--h:${x.lost.length / max}" title="${long(d)}: ${x.lost.length ? 'пропало ' + x.lost.length : 'все на месте'}"><i>${x.lost.length || '✓'}</i><u></u>${lab}</button>`;
       })
-      .join('')}</div>
-    <div class="tabs"><button class="b" data-v="days" aria-pressed="${S.view === 'days'}">По дням</button><button class="b" data-v="people" aria-pressed="${S.view === 'people'}">По людям</button><button class="b" data-v="firms" aria-pressed="${S.view === 'firms'}">По компаниям</button><input type="search" id="q" placeholder="Найти по имени, компании или кост-коду" aria-label="Поиск" value="${esc(S.q)}"></div><div id="body">${body()}</div>`;
+      .join('')}</div></section>
+    <div class="tabs"><div class="seg"><button class="b" data-v="days" aria-pressed="${S.view === 'days'}">По дням</button><button class="b" data-v="people" aria-pressed="${S.view === 'people'}">По людям</button><button class="b" data-v="firms" aria-pressed="${S.view === 'firms'}">По компаниям</button></div><input type="search" id="q" placeholder="Найти по имени, компании или кост-коду" aria-label="Поиск" value="${esc(S.q)}"></div><div id="body" class="in">${body()}</div>`;
+    if (fresh) Fx.count(document.querySelectorAll('.sum strong'));
   }
 
   /* ── события ── */
@@ -303,27 +330,33 @@
       S.day = S.day === t.dataset.d ? null : t.dataset.d;
       S.view = 'days';
       draw();
-      document.querySelector(`.day[data-d="${t.dataset.d}"]`).focus();
+      document.querySelector(`.day[data-d="${t.dataset.d}"]`).focus({ preventScroll: true });
     } else if (t.dataset.v) {
       S.view = t.dataset.v;
       if (S.view !== 'days') S.day = null;
       draw();
+      document.querySelector(`[data-v="${S.view}"]`).focus({ preventScroll: true });
     } else if (t.id === 'dl') {
       t.disabled = true;
       t.textContent = 'Собираю…';
+      let ok = true;
       try {
         await Export.save(R, { own: [...new Set(Object.values(S.own).map((o) => o.name))], site: S.site.map((f) => f.name) });
       } catch (x) {
+        ok = false;
         S.log = [['bad', 'Excel не собрался: ' + x.message]];
         notes();
       }
       t.disabled = false;
-      t.textContent = 'Скачать Excel';
+      t.textContent = ok ? 'Готово ✓' : 'Скачать Excel';
+      t.classList.toggle('done', ok);
+      setTimeout(() => (t.classList.remove('done'), (t.textContent = 'Скачать Excel')), 1800);
     }
   });
   document.addEventListener('input', (e) => {
     if (e.target.id !== 'q') return;
     S.q = e.target.value;
+    $('#body').className = '';
     $('#body').innerHTML = body();
   });
   document.addEventListener('change', (e) => {
@@ -333,16 +366,27 @@
       t.value = '';
     }
   });
-  ['dragover', 'drop', 'dragleave'].forEach((v) =>
-    document.addEventListener(v, async (e) => {
-      const s = e.target.closest?.('.slot');
-      if (v !== 'dragleave') e.preventDefault();
-      document.querySelectorAll('.slot').forEach((x) => x.classList.toggle('over', v === 'dragover' && x === s));
-      if (v !== 'drop' || !s) return;
-      const it = [...e.dataTransfer.items].map((x) => x.webkitGetAsEntry?.()).filter(Boolean),
-        plain = [...e.dataTransfer.files];
-      add(s.dataset.slot, it.length ? (await Promise.all(it.map(walk))).flat() : plain);
-    }),
-  );
-  draw();
+  /* бросить файлы можно в любое место страницы: выгрузка сама уйдёт во второй слот */
+  let off;
+  const lift = (on, s) => {
+    document.body.classList.toggle('drag', on);
+    document.querySelectorAll('.slot').forEach((x) => x.classList.toggle('over', on && x === s));
+  };
+  document.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    if (![...e.dataTransfer.types].includes('Files')) return;
+    clearTimeout(off);
+    off = setTimeout(lift, 180, false);
+    lift(true, e.target.closest?.('.slot'));
+  });
+  document.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    clearTimeout(off);
+    lift(false);
+    const s = e.target.closest?.('.slot'),
+      it = [...e.dataTransfer.items].map((x) => x.webkitGetAsEntry?.()).filter(Boolean),
+      plain = [...e.dataTransfer.files];
+    add(s?.dataset.slot || 'own', it.length ? (await Promise.all(it.map(walk))).flat() : plain);
+  });
+  draw(true);
 })();

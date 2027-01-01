@@ -210,11 +210,12 @@
       if (!e.days.includes(x.d)) e.days.push(x.d);
       e.n += MEALS.filter(([m]) => p[m]).length;
     }));
-    /* of — в скольких сравнённых днях человек есть в нашем отчёте, run — сколько дней подряд пропадал */
+    /* ate — дни, когда человек есть в нашем отчёте, of — сколько их, run — сколько дней подряд пропадал */
     const eaten = new Map();
-    out.forEach((x) => x.lost && new Set(days[x.d].rows.map((p) => p.k)).forEach((k) => eaten.set(k, (eaten.get(k) || 0) + 1)));
+    out.forEach((x) => x.lost && new Set(days[x.d].rows.map((p) => p.k)).forEach((k) => (eaten.get(k) || eaten.set(k, []).get(k)).push(x.d)));
     for (const e of P.values()) {
-      e.of = eaten.get(e.k);
+      e.ate = eaten.get(e.k);
+      e.of = e.ate.length;
       e.run = 0;
       e.days.reduce((a, d, i) => {
         const n = i && Date.parse(d) - Date.parse(e.days[i - 1]) === 864e5 ? a + 1 : 1;

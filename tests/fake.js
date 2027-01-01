@@ -32,7 +32,7 @@ const own = (d, L, { num, date = {}, side } = {}) => {
 };
 /* восьмое значение у человека — время в столбце «Out of time»; столбец появляется, только если оно у кого-то есть.
    выгрузка: дни [[число, люди]]. byMan — по людям, имя только в первой из его строк */
-const site = (D, { from = D[0][0], to = D[D.length - 1][0], byMan, outName = '4.Out of time' } = {}) => {
+const siteRows = (D, { from = D[0][0], to = D[D.length - 1][0], byMan, outName = '4.Out of time' } = {}) => {
   const A = [
     [null, null, null, null, 'Meals Report'],
     [null, null, null, null, `From 12/${from}/2026 to 12/${to}/2026`],
@@ -49,6 +49,12 @@ const site = (D, { from = D[0][0], to = D[D.length - 1][0], byMan, outName = '4.
       A.push(['', 'Sub Total', '', '', '', '', '', '', '', '', 1, 1, '', 1, '', 1, '']);
     });
   A.push(['', 'Total', '', '', '', '', '', '', '', new Date(2026, 11, from), 1, 1, '', 1, '', 1, '']);
+  return A;
+};
+/* blocks — каждый день отдельным куском со своей шапкой, у чётных дней столбцы сдвинуты на один; noDate — в строках нет даты, она только в From … to … */
+const site = (D, o = {}) => {
+  let A = o.blocks ? D.flatMap((x) => siteRows([x], o).map((r) => (x[0] % 2 ? r : [null, ...r]))) : siteRows(D, o);
+  if (o.noDate) A = A.map((r) => r.map((c) => (c instanceof Date ? null : c)));
   const ws = XL.utils.aoa_to_sheet(A, { cellDates: false }),
     wb = XL.utils.book_new();
   XL.utils.book_append_sheet(wb, ws, 'Meals report by company (Securi');

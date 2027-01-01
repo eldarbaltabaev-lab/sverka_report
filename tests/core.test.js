@@ -161,6 +161,14 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   }
   t('удалены все три: файл не принят, лист «Ошибка выгрузки» за основной не взят', /на листе «Meals report.*нет таблицы с приёмами/.test(msg), msg);
 }
+/* месячная выгрузка кусками: шапка на каждый день, столбцы в кусках стоят по-разному, «Out of time» есть не везде */
+for (const noDate of [false, true]) {
+  const early = [a[0], ...a.slice(1, 4), '', a[5], a[6], '04:40:00'],
+    f = site(F.site([[5, [a, b]], [6, [early, c]], [7, [a]]], { blocks: true, noDate })),
+    z = Object.fromEntries([5, 6, 7].map((d) => [`2026-12-0${d}`, own(F.own(d, [a, b]))])),
+    r = C.compare(z, [f]);
+  t('выгрузка кусками по дням' + (noDate ? ', дата только в From … to' : ''), f.rows.length === 5 && f.site && f.from === '2026-12-05' && f.to === '2026-12-07' && !f.rows.some((p) => /full name/i.test(p.nm)) && !r.noDate.length && !f.bad.length && r.days.map((x) => x.lost.map((p) => p.nm).join()).join('|') === `|${b[0]}|${b[0]}` && !r.days.some((x) => x.part.length) && f.rows[2].b === '04:40:00', [f, r.days, r.noDate]);
+}
 /* «Out of time» в выгрузке: раскладываем по приёмам */
 {
   const P = (nm, b, l, d, ot) => [nm, 'TOO RANO', 'SECURITY', '03-1-02-00007-25', b, l, d, ...(ot ? [ot] : [])],
@@ -176,6 +184,8 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   t('приём из своего столбца главнее, время числом читается, время вне промежутков названо', f.rows[0].b === '06:00:00' && !f.rows[0].early.b && f.rows[1].b === '04:30:00' && f.rows[1].early.b === '04:30:00' && f.rows[2].stray.join() === '14:00:00' && !f.rows[2].b && !f.rows[2].l && !f.rows[2].d, f.rows);
   const noB = own(F.cut(F.own(5, F.PEOPLE), /breakfast/i));
   const r = C.compare({ '2026-12-05': noB }, [site(F.site([[5, [...F.PEOPLE, P('Lena Rano', '', '', '', '04:40:00')]]]))]).days[0];
+  const late = site(F.site([[5, [P('Aa Bb', '', '', '', '21:00:02'), P('Cc Dd', '', '', '', '22:00:00'), P('Ee Ff', '', '', '', '20:59:59'), P('Gg Hh', '', '', '', '22:30:00')]]]));
+  t('после 21 до 22 — ужин', late.rows.map((p) => p.d || '-').join() === '21:00:02,22:00:00,-,-', late.rows);
   t('завтрак у нас удалён: завтрак из Out of time тоже не считается', !r.extra.length && r.hush === 1, r.extra);
 }
 t('Record узнан и не считается', C.read(F.record().buffer, 'Record').kind === 'record');

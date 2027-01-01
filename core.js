@@ -61,9 +61,9 @@
       return L.some((v) => typeof v === 'string' && TOTAL.test(v)) || (L.some(isNum) && L.every((v) => isNum(v) || !!iso(v)));
     };
 
-  /* столбец «Out of time»: человек пробился раньше, чем открылся приём, и турникет записал время отдельно.
-     Раскладываем по приёмам: 4–5 часов — завтрак, 11–12 — обед, 16–17 — ужин. Границы включены, последняя — до конца минуты */
-  const EARLY = { b: ['04:00:00', '05:00:59'], l: ['11:00:00', '12:00:59'], d: ['16:00:00', '17:00:59'] };
+  /* столбец «Out of time»: человек пробился раньше или позже приёма, и турникет записал время отдельно.
+     Раскладываем по приёмам: 4–5 часов — завтрак, 11–12 — обед, 16–17 и 21–22 — ужин. Границы включены, последняя — до конца минуты */
+  const EARLY = { b: [['04:00:00', '05:00:59']], l: [['11:00:00', '12:00:59']], d: [['16:00:00', '17:00:59'], ['21:00:00', '22:00:59']] };
   const times = (v) => {
     const s = typeof v === 'string' ? v : time(v); // в ячейке бывает несколько времён сразу
     return [...s.matchAll(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]m)?/gi)].map(([, h, m, c, ap]) => `${p2(ap ? (+h % 12) + (/p/i.test(ap) ? 12 : 0) : +h)}:${m}:${c || '00'}`);
@@ -73,7 +73,7 @@
     const early = {},
       stray = [];
     for (const t of X.ot.flatMap((j) => times(r[j]))) {
-      const m = MEALS.map(([k]) => k).find((k) => EARLY[k][0] <= t && t <= EARLY[k][1]);
+      const m = MEALS.map(([k]) => k).find((k) => EARLY[k].some(([a, b]) => a <= t && t <= b));
       if (!m) stray.push(t);
       else if (!eat[m]) early[m] = eat[m] = t;
     }
@@ -81,8 +81,8 @@
   };
 
   /* где в листе таблица: строка с Full Name и Cost Code */
-  const head = (A) => {
-    const h = A.findIndex((r) => r.some((c) => /cost ?code|кост.?код/i.test(c ?? '')) && r.some((c) => MEALS.some(([, re]) => re.test(String(c ?? '').toLowerCase()))));
+  const isHead = (r) => r.some((c) => typeof c === 'string' && /cost ?code|кост.?код/i.test(c)) && r.some((c) => typeof c === 'string' && MEALS.some(([, re]) => re.test(c.toLowerCase())));
+  const head = (A, h = A.findIndex(isHead)) => {
     if (h < 0) return null;
     const H = A[h].map((c) => String(c ?? '').toLowerCase()),
       ix = (re) => H.findIndex((c) => re.test(c));
@@ -167,15 +167,36 @@
     /* период над таблицей: From 12/1/2026 to 12/31/2026 — месяц, день, год */
     let from = null,
       to = null;
-    for (const r of A.slice(0, X.h))
+    const period = (r) => {
       for (const c of r) {
         const m = String(c ?? '').match(/from\s+(\d{1,2})\/(\d{1,2})\/(\d{4})\s+to\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/i);
-        if (m) [from, to] = [ymd(m[3], m[1], m[2]) || ymd(m[3], m[2], m[1]), ymd(m[6], m[4], m[5]) || ymd(m[6], m[5], m[4])];
+        if (m) return [ymd(m[3], m[1], m[2]) || ymd(m[3], m[2], m[1]), ymd(m[6], m[4], m[5]) || ymd(m[6], m[5], m[4])];
       }
+      return null;
+    };
+    /* в месячной выгрузке шапка и строка From … to … могут повторяться на каждый день: период берём общий, столбцы — из последней шапки */
+    let now = null, // период текущего куска
+      Y = X;
+    const span = (r) => {
+      const q = period(r);
+      if (!q || !q[0] || !q[1]) return false;
+      now = q;
+      if (!from || q[0] < from) from = q[0];
+      if (!to || q[1] > to) to = q[1];
+      return true;
+    };
+    A.slice(0, X.h).forEach(span);
     let prev = null;
     for (let i = X.h + 1; i < A.length; i++) {
+      if (isHead(A[i])) {
+        const y = head(A, i);
+        if (y.nm >= 0) Y = y;
+        prev = null;
+        continue;
+      }
+      if (span(A[i])) continue;
       const r = A[i],
-        t = [r[X.nm], r[X.o]].map((x) => String(x ?? '').trim());
+        t = [r[Y.nm], r[Y.o]].map((x) => String(x ?? '').trim());
       if (t.some((x) => /^((sub|grand)\s*)?total$/i.test(x))) {
         prev = null;
         continue;
@@ -183,13 +204,13 @@
       if (isTotal(r)) continue;
       const eat = {};
       MEALS.forEach(([k]) => {
-        const j = X[k];
+        const j = Y[k];
         /* после времени бывает столбец 1/0: единица без времени — тоже приём */
-        eat[k] = j < 0 ? '' : time(r[j]) || (!X.H[j + 1] && r[j + 1] === 1 ? 'да' : '');
+        eat[k] = j < 0 ? '' : time(r[j]) || (!Y.H[j + 1] && r[j + 1] === 1 ? 'да' : '');
       });
-      const out = spread(r, X, eat),
+      const out = spread(r, Y, eat),
         any = eat.b || eat.l || eat.d || out.stray.length,
-        raw = X.dt < 0 ? null : r[X.dt];
+        raw = Y.dt < 0 ? null : r[Y.dt];
       let nm = t[0],
         o = t[1];
       /* в месячной выгрузке имя может стоять один раз на несколько дней подряд */
@@ -198,7 +219,7 @@
         if (any) bad.push({ row: i + r0, why: 'есть приёмы пищи, но нет имени' });
         continue;
       }
-      const p = { nm, k: key(nm), o, dep: String(r[X.dep] ?? '').trim(), c: String(r[X.c] ?? '').trim(), day: iso(raw), raw: raw instanceof Date ? '' : String(raw ?? '').trim(), row: i + r0, n: +r[X.n] || 0, ...eat, ...out };
+      const p = { nm, k: key(nm), o, dep: String(r[Y.dep] ?? '').trim(), c: String(r[Y.c] ?? '').trim(), day: iso(raw) || (!has(raw) && now && now[0] === now[1] ? now[0] : null), raw: raw instanceof Date ? '' : String(raw ?? '').trim(), row: i + r0, n: +r[Y.n] || 0, ...eat, ...out };
       if (p.nm === prev?.nm) ((p.dep = p.dep || prev.dep), (p.c = p.c || prev.c));
       rows.push(p);
       prev = p;

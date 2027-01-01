@@ -241,7 +241,7 @@
         early = MEALS.map(([m]) => [m, E.filter((p) => p.early?.[m]).length]).filter(([, n]) => n),
         stray = E.filter((p) => p.stray?.length);
       if (early.length) h.push(`<div class="note inf early"><b>Из столбца Out of time разложено по приёмам:</b> ${early.map(([m, n]) => `${Core.NAMES[m]} ${n}`).join(', ')}.</div>`);
-      if (stray.length) h.push(`<div class="note stray"><details><summary>В Out of time есть время, которое не подходит ни к одному приёму: ${stray.length}. Оно не учтено</summary><p>Завтрак с 4 до 5 часов, обед с 11 до 12, ужин с 16 до 17.</p>${ul(stray.map((p) => `${short(p.day)}: ${esc(p.nm)}, ${p.stray.join(', ')}`), 60)}</details></div>`);
+      if (stray.length) h.push(`<div class="note stray"><details><summary>В Out of time есть время, которое не подходит ни к одному приёму: ${stray.length}. Оно не учтено</summary><p>Раскладывается так: ${MEALS.map(([m]) => `${Core.NAMES[m]} ${Core.EARLY[m].map(([a, b]) => `с ${+a.slice(0, 2)} до ${+b.slice(0, 2)}`).join(' и ')}`).join(', ')} часов.</p>${ul(stray.map((p) => `${short(p.day)}: ${esc(p.nm)}, ${p.stray.join(', ')}`), 60)}</details></div>`);
       const offs = MEALS.map(([m]) => [m, R.days.filter((x) => x.off?.includes(m)).map((x) => x.d)]).filter(([, D]) => D.length);
       if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что в нашем отчёте такого столбца нет или он пустой: ${offs.map(([m, D]) => `${Core.NAMES[m]} ${Export.runs(D)}`).join('; ')}.</div>`);
       if (R.noFile.length) h.push(`<div class="note">Нет нашего отчёта за дни, которые есть в выгрузке: ${R.noFile.map(short).join(', ')}. Эти дни не проверены.</div>`);

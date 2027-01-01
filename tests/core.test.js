@@ -193,7 +193,7 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
     early = [[...a.slice(0, 4), '04:45:10', a[5], a[6]], ...F.PEOPLE.slice(1)];
   c1 = go({}, [ot('04:45:10'), ...F.PEOPLE.slice(2)], early);
   t('приём из Out of time входит в счёт выгрузки', eq(c1, { now: full - n([b]), seen: n([b]), stray: 0, diff: 0 }), c1);
-  c1 = go({}, [ot('06:45:10'), ...F.PEOPLE.slice(2)], early);
+  c1 = go({}, [ot('11:07:10'), ...F.PEOPLE.slice(2)], early);
   t('время из Out of time не подошло ни к одному приёму: не сходится, причина известна', eq(c1, { stray: 1, diff: -1 }), c1);
   t('нет Total в шапке или удалён приём: контроля нет', go({ total: null }, F.PEOPLE).no === 'total' && go({}, F.PEOPLE, F.PEOPLE, (x) => F.cut(x, /dinner/i)).no === 'off');
 }
@@ -259,22 +259,76 @@ for (const noDate of [false, true]) {
 {
   const P = (nm, b, l, d, ot) => [nm, 'TOO RANO', 'SECURITY', '03-1-02-00007-25', b, l, d, ...(ot ? [ot] : [])],
     full = ['Aa Bb', 'Cc Dd', 'Ee Ff', 'Gg Hh', 'Ii Jj', 'Kk Ll', 'Mm Nn'],
-    mine = own(F.own(5, [P(full[0], '04:45:10', '12:00:01', ''), P(full[1], '06:00:00', '11:20:33', ''), P(full[2], '', '12:10:00', '16:58:00'), P(full[3], '04:00:00', '12:00:00', '17:00:00'), P(full[4], '06:00:00', '', '20:30:00'), P(full[5], '04:30:00', '', '16:30:00'), P(full[6], '05:10:00', '', '')]));
+    mine = own(F.own(5, [P(full[0], '04:45:10', '12:00:01', ''), P(full[1], '06:00:00', '11:20:33', ''), P(full[2], '', '12:10:00', '16:58:00'), P(full[3], '04:00:00', '12:00:00', '17:00:00'), P(full[4], '06:00:00', '', '15:45:00'), P(full[5], '04:30:00', '', '16:30:00'), P(full[6], '05:10:00', '', '')]));
   const run = (o) =>
-    C.compare({ '2026-12-05': mine }, [site(F.site([[5, [P(full[0], '', '12:00:01', '', '04:45:10'), P(full[1], '06:00:00', '', '', '11:20:33'), P(full[2], '', '12:10:00', '', '16:58:00'), P(full[3], '', '', '', '04:00:00, 12:00:00\n17:00:00'), P(full[4], '06:00:00', '', '', '20:30:00'), P(full[5], '', '', '', '4:30:00 AM / 4:30:00 PM'), P(full[6], '05:10:00', '', '', '04:50:00')]]], o))]).days[0];
+    C.compare({ '2026-12-05': mine }, [site(F.site([[5, [P(full[0], '', '12:00:01', '', '04:45:10'), P(full[1], '06:00:00', '', '', '11:20:33'), P(full[2], '', '12:10:00', '', '16:58:00'), P(full[3], '', '', '', '04:00:00, 12:00:00\n17:00:00'), P(full[4], '06:00:00', '', '', '15:45:00'), P(full[5], '', '', '', '4:30:00 AM / 4:30:00 PM'), P(full[6], '05:10:00', '', '', '04:50:00')]]], o))]).days[0];
   for (const outName of ['4.Out of time', 'Out of\nTime', 'OUT-OF-TIME']) {
     const r = run({ outName });
-    t('Out of time разложен по завтраку, обеду и ужину: ' + JSON.stringify(outName), !r.lost.length && !r.extra.length && r.part.map((p) => p.nm).join() === full[4] && r.part[0].d === '20:30:00' && r.part[0].stray.join() === '20:30:00', r.part);
+    t('Out of time разложен по завтраку, обеду и ужину: ' + JSON.stringify(outName), !r.lost.length && !r.extra.length && r.part.map((p) => p.nm).join() === full[4] && r.part[0].d === '15:45:00' && r.part[0].stray.join() === '15:45:00', r.part);
   }
-  const f = site(F.site([[5, [P('Aa Bb', '06:00:00', '', '', '04:50:00'), P('Cc Dd', '', '', '', 4.5 / 24), P('Ee Ff', '', '', '', '14:00:00')]]]));
-  t('приём из своего столбца главнее, время числом читается, время вне промежутков названо', f.rows[0].b === '06:00:00' && !f.rows[0].early.b && f.rows[1].b === '04:30:00' && f.rows[1].early.b === '04:30:00' && f.rows[2].stray.join() === '14:00:00' && !f.rows[2].b && !f.rows[2].l && !f.rows[2].d, f.rows);
+  const f = site(F.site([[5, [P('Aa Bb', '06:00:00', '', '', '04:50:00'), P('Cc Dd', '', '', '', 4.5 / 24), P('Ee Ff', '', '', '', '23:10:00')]]]));
+  t('приём из своего столбца главнее, время числом читается, время вне промежутков названо', f.rows[0].b === '06:00:00' && !f.rows[0].early.b && f.rows[1].b === '04:30:00' && f.rows[1].early.b === '04:30:00' && f.rows[2].stray.join() === '23:10:00' && !f.rows[2].b && !f.rows[2].l && !f.rows[2].d, f.rows);
   const noB = own(F.cut(F.own(5, F.PEOPLE), /breakfast/i));
   const r = C.compare({ '2026-12-05': noB }, [site(F.site([[5, [...F.PEOPLE, P('Lena Rano', '', '', '', '04:40:00')]]]))]).days[0];
-  const late9 = site(F.site([[5, [P('Aa Bb', '', '', '', '09:00:56'), P('Cc Dd', '', '', '', '10:00:00'), P('Ee Ff', '', '', '', '08:59:59'), P('Gg Hh', '', '', '', '10:30:00')]]]));
-  t('с 9 до 10 — завтрак', late9.rows.map((p) => p.b || '-').join() === '09:00:56,10:00:00,-,-', late9.rows);
-  const late = site(F.site([[5, [P('Aa Bb', '', '', '', '21:00:02'), P('Cc Dd', '', '', '', '22:00:00'), P('Ee Ff', '', '', '', '20:59:59'), P('Gg Hh', '', '', '', '22:30:00')]]]));
-  t('после 21 до 22 — ужин', late.rows.map((p) => p.d || '-').join() === '21:00:02,22:00:00,-,-', late.rows);
+  /* границы промежутков: каждая входит до конца своей минуты, время между ними ничьё */
+  const edge = { '04:00:00': 'b', '11:00:59': 'b', '11:01:00': '', '11:14:59': '', '11:15:00': 'l', '15:30:59': 'l', '15:31:00': '', '15:59:59': '', '16:00:00': 'd', '23:00:59': 'd', '23:01:00': '', '23:29:59': '', '23:30:00': 'nl', '23:59:59': 'nl', '00:00:00': 'nl', '03:30:59': 'nl', '03:31:00': '', '03:59:59': '' },
+    got = site(F.site([[5, Object.keys(edge).map((x, i) => P(`Aa ${String.fromCharCode(65 + i)}bb`, '', '', '', x))]])).rows;
+  t('границы «Out of time»', got.map((p) => C.MEALS.map(([m]) => m).filter((m) => p[m]).join()).join('|') === Object.values(edge).join('|') && got.every((p, i) => !!p.stray.length === !Object.values(edge)[i]), got.map((p) => [p.stray, p.early]));
   t('завтрак у нас удалён: завтрак из Out of time тоже не считается', !r.extra.length && r.hush === 1, r.extra);
+}
+/* Туран: ночной обед отдельным столбцом, рядом с ним «3.Dinner» */
+{
+  const P = (nm, b, l, d, nl, ot) => ({ nm, b, l, d, nl, ot }),
+    L = [P('Aa Bb', '06:00:00', '12:10:00', '18:40:00', ''), P('Cc Dd', '', '', '', '00:40:10'), P('Ee Ff', '06:10:00', '', '19:00:00', '01:15:00'), P('Gg Hh', '', '12:20:00', '18:10:00', '')],
+    /* H — порядок и названия столбцов; k — какой приём в столбце */
+    make = (H, people, { ours = true, total } = {}) => {
+      const k = H.map((x) => x[1]),
+        n = (r) => k.filter((m) => r[m]).length,
+        A = ours
+          ? [[null, 'Total: ' + (total ?? people.reduce((a, r) => a + n(r), 0))], ['Full Name', 'Organization', 'Department', 'Cost Code', 'Date', 'Nb Meals', ...H.flatMap((x) => [x[0], null])]]
+          : [[null, 'From 12/5/2026 to 12/5/2026'], ['Full Name', 'Personnel Number', 'Organization', 'Cost Code', 'Date', 'Nb Meals', ...H.flatMap((x) => [x[0], ''])]];
+      people.forEach((r) => A.push([r.nm, ours ? 'TOO NOCH' : '0', ours ? 'KITCHEN' : 'TOO NOCH', '03-1-02-00008-25', '05.12.2026', n(r), ...k.flatMap((m) => [r[m] || null, ours ? (r[m] ? 1 : 0) : r[m] ? 'Turan Canteen Tripod 1' : ''])]));
+      return F.X(ours ? 'Meals_report_05.12.2026.xlsx' : 'Security.xlsx', F.book({ 'Meals report by company': A }));
+    },
+    day = (H, mine, theirs, o) => C.compare({ '2026-12-05': own(make(H, mine, o)) }, [site(make(o?.S || H, theirs, { ours: false }))]);
+  const std = [['1.Breakfast', 'b'], ['2.Lunch', 'l']],
+    names = (X) => X.map((p) => p.nm).join();
+  for (const [name, H] of Object.entries({
+    'Night Dinner перед Dinner': [...std, ['3.Night Dinner', 'nl'], ['3.Dinner', 'd']],
+    'Night Lunch после Dinner': [...std, ['3.Dinner', 'd'], ['4.Night Lunch', 'nl']],
+    'Ночной обед по-русски': [['Завтрак', 'b'], ['Ночной обед', 'nl'], ['Обед', 'l'], ['Ужин', 'd']],
+    'русская «е» в Dinner': [...std, ['3.Night Dinner', 'nl'], ['3.Dinnеr', 'd']],
+  })) {
+    const f = own(make(H, L)),
+      R = day(H, L, [L[0], { ...L[2], nl: '' }, L[3]]),
+      r = R.days[0];
+    t('ночной обед и ужин читаются отдельно: ' + name, !f.odd.length && !f.off.length && f.rows.map((p) => C.MEALS.map(([m]) => p[m] || '-').join()).join('|') === L.map((p) => ['b', 'l', 'd', 'nl'].map((m) => p[m] || '-').join()).join('|'), [f.odd, f.off, f.rows]);
+    t('пропавший ночной обед найден, контроль сходится: ' + name, R.night && names(r.lost) === 'Cc Dd' && r.sum.nl === 1 && names(r.part) === 'Ee Ff' && r.part[0].nl === '01:15:00' && !r.part[0].d && r.ctl.gone === 2 && r.ctl.diff === 0 && R.firms[0].nl === 1, r);
+  }
+  const H = [...std, ['3.Dinner', 'd']];
+  let x = own(make(H, [L[0], P('Cc Dd', '', '', '00:40:10', ''), P('Ee Ff', '', '', '23:45:00', '')]));
+  t('00:40 и 23:45 в столбце Dinner — ночной обед', x.rows.map((p) => p.nl || '-').join() === '-,00:40:10,23:45:00' && !x.rows[1].d && x.rows[1].moved === 'nl', x.rows);
+  x = own(make([...std, ['3.Night Dinner', 'nl']], [P('Aa Bb', '', '', '', '18:40:00'), P('Cc Dd', '', '', '', '01:10:00')]));
+  t('18:40 в столбце Night Dinner — ужин', x.rows.map((p) => [p.d, p.nl].join('/')).join() === '18:40:00/,/01:10:00', x.rows);
+  /* два одинаковых столбца: первый пустой */
+  x = own(make([...std, ['3.Dinner', 'zz'], ['3.Dinner', 'd']], L.slice(0, 1)));
+  t('столбец «3.Dinner» стоит дважды: ужин прочитан, незнакомых столбцов нет', x.rows[0].d === '18:40:00' && !x.odd.length, [x.rows, x.odd]);
+  /* ночной обед только в «Out of time» */
+  const S = [...H, ['5.Out of time', 'ot']],
+    N = [L[0], P('Cc Dd', '', '', '', '', '00:12:30'), P('Ee Ff', '', '', '', '', '23:40:00')];
+  let r = day(S, N, N.slice(0, 2));
+  t('ночной обед из Out of time: есть у нас и в выгрузке', names(r.days[0].lost) === 'Ee Ff' && r.days[0].sum.nl === 1 && r.days[0].ctl.diff === 0 && !r.days[0].off.length && r.night, r.days[0]);
+  r = day(H, N.slice(0, 1), N, { S, total: 5 });
+  t('у нас ночного обеда нет, в выгрузке он только в Out of time: лишних нет, контроль не ломается', !r.days[0].lost.length && !r.days[0].extra.length && r.days[0].hush === 2 && r.days[0].ctl.diff === 0 && !r.night, r.days[0]);
+  r = day(H, L.slice(0, 1), L.slice(0, 1));
+  t('Permanent и Kerege: о ночном обеде ничего не говорим', !r.night && !r.days[0].off.length && r.days[0].ctl.diff === 0, r.days[0]);
+  /* лист без шапки: порядок приёмов как на первом листе */
+  const B = make([...std, ['3.Night Dinner', 'nl'], ['3.Dinner', 'd']], L),
+    wb = require('../lib/xlsx-0.20.3.full.min.js');
+  const w = wb.read(B.buffer, { type: 'buffer' });
+  wb.utils.book_append_sheet(w, wb.utils.aoa_to_sheet([['Ii Jj', 'TOO NOCH', 'KITCHEN', '03-1-02-00008-25', '05.12.2026', 2, null, 0, null, 0, '00:50:00', 1, '18:05:00', 1]]), 'Ошибка выгрузки');
+  const o = own({ ...B, buffer: Buffer.from(wb.write(w, { type: 'array', bookType: 'xlsx' })) }).rows.find((p) => p.nm === 'Ii Jj');
+  t('лист без шапки: ночной обед и ужин на своих местах', o?.nl === '00:50:00' && o.d === '18:05:00' && !o.b && !o.l, o);
 }
 t('Record узнан и не считается', C.read(F.record().buffer, 'Record').kind === 'record');
 let e = '';

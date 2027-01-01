@@ -1,6 +1,7 @@
 /* Excel с пропавшими. Первый лист «Сводная»: сколько всего не хватает, из каких компаний, кто пропадал часто, итог по дням.
    Дальше по листу на каждый день, как в ручной сверке:
-   ФИО, компания, департамент, кост-код, дата, число приёмов, время завтрака, обеда и ужина с единицами, строка Total. */
+   ФИО, компания, департамент, кост-код, дата, число приёмов, время завтрака, обеда и ужина с единицами, строка Total.
+   Ночной обед (Туран) — ещё один столбец, он появляется, только если есть в файлах. */
 window.Export = (() => {
   const { dmy, MEALS, NAMES, OFTEN } = Core;
   /* приёмы, которых нет в нашем отчёте за день: «завтрак не сравнивался» */
@@ -54,10 +55,13 @@ window.Export = (() => {
   };
 
   /* таблица людей за день; столбцы B–M стоят так же, как в ручной сверке */
-  const HD = ['№', 'ФИО', 'Компания', 'Департамент', 'Кост-код', 'Дата', 'Приёмов', 'Завтрак', '', 'Обед', '', 'Ужин', ''];
-  const table = (ws, r, L, x, like, sums = true) => {
-    head(ws, r, like ? [...HD, 'Примечание'] : HD);
-    [8, 10, 12].forEach((c) => ws.mergeCells(r, c, r, c + 1));
+  const HD = ['№', 'ФИО', 'Компания', 'Департамент', 'Кост-код', 'Дата', 'Приёмов'];
+  const cap = (m) => NAMES[m][0].toUpperCase() + NAMES[m].slice(1);
+  /* M — какие приёмы показываем: завтрак, обед, ужин и, если есть, ночной обед */
+  const table = (ws, r, L, x, M, like, sums = true) => {
+    const W = 7 + M.length * 2;
+    head(ws, r, [...HD, ...M.flatMap((m) => [cap(m), '']), ...(like ? ['Примечание'] : [])]);
+    M.forEach((m, j) => ws.mergeCells(r, 8 + j * 2, r, 9 + j * 2));
     L.forEach((p, i) => {
       const q = ++r,
         n = MEALS.filter(([m]) => p[m]).length,
@@ -70,21 +74,21 @@ window.Export = (() => {
       c(5, p.c, { al: 'center' });
       c(6, day(x.d), { al: 'center', fmt: 'dd.mm.yyyy' });
       c(7, n, { al: 'center', bold: true });
-      MEALS.forEach(([m], j) => {
+      M.forEach((m, j) => {
         c(8 + j * 2, p[m] || null, { al: 'center' });
         c(9 + j * 2, p[m] ? 1 : x.off?.includes(m) ? null : 0, { al: 'center', color: p[m] ? C.ink : C.mu });
       });
-      if (like) c(14, [p.as && `В выгрузке имя «${p.as}»`, p.src && `С листа «${p.src}»`, p.add && added(p).replace(/^./, (c) => c.toUpperCase()), p.like && `В выгрузке в то же время есть «${p.like}»`, p.stray?.length && !x.lost.includes(p) && `В выгрузке в Out of time: ${p.stray.join(', ')}`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
+      if (like) c(W + 1, [p.as && `В выгрузке имя «${p.as}»`, p.src && `С листа «${p.src}»`, p.add && added(p).replace(/^./, (c) => c.toUpperCase()), p.like && `В выгрузке в то же время есть «${p.like}»`, p.stray?.length && !x.lost.includes(p) && `В выгрузке в Out of time: ${p.stray.join(', ')}`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
       ws.getRow(q).height = 19;
     });
     if (!sums) return r;
     r++;
     const a = r - L.length,
       sum = (col, v) => ({ formula: `SUM(${col}${a}:${col}${r - 1})`, result: v });
-    for (let j = 1; j <= 13; j++) put(ws.getCell(r, j), null, { bold: true, bg: C.tot, al: j === 2 ? 'left' : 'center' });
+    for (let j = 1; j <= W; j++) put(ws.getCell(r, j), null, { bold: true, bg: C.tot, al: j === 2 ? 'left' : 'center' });
     ws.getCell(r, 2).value = 'Total';
     ws.getCell(r, 7).value = sum('G', L.reduce((s, p) => s + MEALS.filter(([m]) => p[m]).length, 0));
-    MEALS.forEach(([m], j) => (ws.getCell(r, 9 + j * 2).value = sum('IKM'[j], L.filter((p) => p[m]).length)));
+    M.forEach((m, j) => (ws.getCell(r, 9 + j * 2).value = sum('IKMO'[j], L.filter((p) => p[m]).length)));
     ws.getRow(r).height = 21;
     return r;
   };
@@ -96,11 +100,18 @@ window.Export = (() => {
       first = cmp[0].d,
       last = cmp[cmp.length - 1].d;
     /* Сводная: один лист, блоки друг под другом */
-    const N = 10,
-      ws = sheet(wb, 'Сводная', [6, 34, 42, 20, 13, 13, 13, 13, 13, 58], { freeze: 1 }),
+    const M = MEALS.map(([m]) => m).filter((m) => m !== 'nl' || R.night),
+      nl = M.length - 3, // 1, если есть столбец «Ночной обед»: тогда широкий последний столбец сдвигается на один
+      W = 7 + M.length * 2,
+      N = 10 + nl,
+      ws = sheet(wb, 'Сводная', [6, 34, 42, 20, 13, 13, 13, 13, 13, ...(nl ? [13] : []), 58], { freeze: 1 }),
       rec = cmp.reduce((a, x) => a + x.lost.length, 0),
       eat = (m) => cmp.reduce((a, x) => a + x.sum[m], 0);
-    const line = (r, L, o = {}) => L.forEach((v, j) => put(ws.getCell(r, j + 1), v, { al: [1, 2, 9].includes(j) ? 'left' : 'center', wrap: j === 9, ...o, ...(o.at?.[j] || {}) }));
+    /* слова слева, числа по центру; последний столбец широкий, с ночным обедом он одиннадцатый */
+    const tail = (v, j) => (nl ? j === 10 || (j === 9 && typeof v === 'string') : j === 9),
+      line = (r, L, o = {}) => L.forEach((v, j) => put(ws.getCell(r, j + 1), v, { al: j === 1 || j === 2 || tail(v, j) ? 'left' : 'center', wrap: tail(v, j), ...o, ...(o.at?.[j] || {}) }));
+    /* в таблицах без приёмов последний столбец занимает и место ночного обеда */
+    const wide = (r) => nl && ws.mergeCells(r, 10, r, 11);
     const total = (r, label, from, cols, n = N) => {
       line(r, Array(n).fill(null), { bold: true, bg: C.tot });
       ws.getCell(r, 2).value = label;
@@ -123,6 +134,7 @@ window.Export = (() => {
       ['Завтраков', eat('b')],
       ['Обедов', eat('l')],
       ['Ужинов', eat('d')],
+      ...(nl ? [['Ночных обедов', eat('nl')]] : []),
     ].forEach(([t, v], j) => {
       ws.mergeCells(4 + j, 1, 4 + j, 2);
       const big = !j;
@@ -133,16 +145,16 @@ window.Export = (() => {
       ws.getRow(4 + j).height = big ? 26 : 20;
     });
     /* компании */
-    let r = 11;
+    let r = 11 + nl;
     part(r++, `Из каких компаний: ${R.firms.length}`);
-    head(ws, r, ['№', 'Компания', '', 'Людей', 'Пропаж за все дни', 'Завтрак', 'Обед', 'Ужин', 'Приёмов']);
+    head(ws, r, ['№', 'Компания', '', 'Людей', 'Пропаж за все дни', ...M.map(cap), 'Приёмов']);
     ws.mergeCells(r, 2, r, 3);
     let from = r + 1;
     R.firms.forEach((e, i) => {
-      line(++r, [i + 1, e.o, null, e.who, e.rec, e.b, e.l, e.d, e.n], { at: { 1: { bold: true }, 3: { bold: true, color: C.bad } } });
+      line(++r, [i + 1, e.o, null, e.who, e.rec, ...M.map((m) => e[m]), e.n], { at: { 1: { bold: true }, 3: { bold: true, color: C.bad } } });
       ws.mergeCells(r, 2, r, 3);
     });
-    total(++r, 'Всего', from, { D: R.people.length, E: rec, F: eat('b'), G: eat('l'), H: eat('d'), I: eat('n') }, 9);
+    total(++r, 'Всего', from, { D: R.people.length, E: rec, ...Object.fromEntries([...M, 'n'].map((m, j) => ['FGHIJ'[j], eat(m)])) }, 9 + nl);
     /* один человек мог пропасть под двумя компаниями: людей считаем по именам, а не суммой столбца */
     ws.getCell('D' + r).value = R.people.length;
     /* люди */
@@ -150,10 +162,12 @@ window.Export = (() => {
     const often = R.people.filter((p) => p.often).length;
     part(r++, `Кто и сколько раз пропадал. Красным: ${OFTEN} дней и больше, таких ${often}`);
     head(ws, r, ['№', 'ФИО', 'Компания', 'Кост-код', 'Пропал дней', 'Из них подряд', 'Питался дней', 'Приёмов', 'Как часто', 'В какие дни']);
+    wide(r);
     from = r + 1;
     R.people.forEach((p, i) => {
       const red = p.often ? { bg: C.bads } : {};
       line(++r, [i + 1, p.nm, p.o, p.c, p.days.length, p.run, p.of, p.n, p.days.length === p.of ? 'каждый раз' : `${Math.round((p.days.length / p.of) * 100)} %`, runs(p.days)], { ...red, at: { 1: { bold: true }, 4: { bold: true, color: p.often ? C.bad : C.ink } } });
+      wide(r);
       const w = String(ws.getCell(r, 10).value).length;
       ws.getRow(r).height = Math.max(19, Math.ceil(w / 56) * 16 + 3);
     });
@@ -164,32 +178,36 @@ window.Export = (() => {
       part(r++, `Имя записано по-разному: ${R.twins.length}. Время совпало до секунды, это не пропавшие, в сумму не входят`);
       head(ws, r, ['№', 'У нас', 'В выгрузке', 'Кост-код', 'Дней', 'Компания', '', '', '', 'В какие дни']);
       ws.mergeCells(r, 6, r, 9);
+      wide(r);
       R.twins.forEach((p, i) => {
         line(++r, [i + 1, p.nm, p.as, p.c, p.days.length, p.o, null, null, null, runs(p.days)], { at: { 1: { bold: true }, 2: { bold: true, al: 'left' }, 5: { al: 'left' } } });
         ws.mergeCells(r, 6, r, 9);
+        wide(r);
       });
     }
     /* дни */
     r += 2;
     part(r++, 'По дням. Нажмите на дату, чтобы открыть лист дня');
-    head(ws, r, ['№', 'Дата', 'Примечание', 'В нашем отчёте', 'В выгрузке', 'Пропало', 'Завтрак', 'Обед', 'Ужин', 'Лишние в выгрузке (есть там, нет у нас)']);
+    head(ws, r, ['№', 'Дата', 'Примечание', 'В нашем отчёте', 'В выгрузке', 'Пропало', ...M.map(cap), 'Лишние в выгрузке (есть там, нет у нас)']);
     from = r + 1;
     [...D, ...R.noFile.map((d) => ({ d, noFile: true }))]
       .sort((a, b) => a.d.localeCompare(b.d))
       .forEach((x, i) => {
         r++;
-        if (x.skip || x.noFile) return line(r, [i + 1, dmy(x.d), x.skip ? 'Выгрузка не охватывает этот день' : 'Нет нашего отчёта за этот день', x.skip ? x.a : null, null, null, null, null, null, null], { color: C.mu });
-        line(r, [i + 1, { text: dmy(x.d), hyperlink: `#'${tab(x.d)}'!A1` }, [x.whole ? 'В выгрузке нет всего дня' : x.part.length ? `Ещё у ${x.part.length} нет части приёмов` : '', x.twin.length ? `Имя записано по-разному: ${x.twin.length}` : '', offText(x)].filter(Boolean).join('. ') || null, x.a, x.b, x.lost.length, x.sum.b, x.sum.l, x.sum.d, x.extra.length], { at: { 1: { link: true, bold: true, color: C.dark }, 5: x.lost.length ? { bold: true, color: C.bad, bg: C.bads } : {} } });
+        if (x.skip || x.noFile) return line(r, [i + 1, dmy(x.d), x.skip ? 'Выгрузка не охватывает этот день' : 'Нет нашего отчёта за этот день', x.skip ? x.a : null, null, null, ...M.map(() => null), null], { color: C.mu });
+        line(r, [i + 1, { text: dmy(x.d), hyperlink: `#'${tab(x.d)}'!A1` }, [x.whole ? 'В выгрузке нет всего дня' : x.part.length ? `Ещё у ${x.part.length} нет части приёмов` : '', x.twin.length ? `Имя записано по-разному: ${x.twin.length}` : '', offText(x)].filter(Boolean).join('. ') || null, x.a, x.b, x.lost.length, ...M.map((m) => x.sum[m]), x.extra.length], { at: { 1: { link: true, bold: true, color: C.dark }, 5: x.lost.length ? { bold: true, color: C.bad, bg: C.bads } : {} } });
       });
-    total(++r, 'Всего', from, { F: rec, G: eat('b'), H: eat('l'), I: eat('d'), J: cmp.reduce((a, x) => a + x.extra.length, 0) });
+    total(++r, 'Всего', from, { F: rec, ...Object.fromEntries(M.map((m, j) => ['GHIJ'[j], eat(m)])), [nl ? 'K' : 'J']: cmp.reduce((a, x) => a + x.extra.length, 0) });
     /* контроль */
     r += 2;
     part(r++, 'Контроль: сколько приёмов исчезло из выгрузки и сколько найдено');
     head(ws, r, ['№', 'Дата', 'Результат', 'Было при скачивании', 'Сейчас в выгрузке', 'Исчезло', 'Найдено', 'Повторы', 'Разница', 'Пояснение']);
+    wide(r);
     from = r + 1;
     cmp.forEach((x, i) => {
       const c = x.ctl;
       r++;
+      wide(r);
       if (c.no) return line(r, [i + 1, dmy(x.d), 'Не проверить', null, null, null, null, null, null, ctlText(x).replace('не проверить: ', '')], { color: C.mu });
       line(r, [i + 1, dmy(x.d), c.diff ? 'Не сходится' : 'Сходится', c.was, c.now, c.gone, c.seen, c.twice, c.diff, ctlWhy(c) || null], { at: { 2: { bold: true, color: c.diff ? C.bad : C.dark }, 8: c.diff ? { bold: true, color: C.bad, bg: C.bads } : {} } });
       if (c.diff) ws.getRow(r).height = 50;
@@ -201,17 +219,17 @@ window.Export = (() => {
       const like = x.lost.some((p) => p.like || p.src || p.add),
         tail = x.part.some((p) => p.stray?.length || p.add),
         two = x.twin.length,
-        wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, 11, 4, 11, 4, 11, 4, ...(like || tail || two ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
-      title(wd, 1, 13, (x.lost.length ? `${long(x.d)}: в выгрузке нет ${x.lost.length % 10 === 1 && x.lost.length % 100 !== 11 ? x.lost.length + ' человека' : x.lost.length + ' человек'}` : `${long(x.d)}: все люди на месте`) + (offText(x) ? `. ${offText(x)}` : ''), x.lost.length ? C.bad : C.dark);
+        wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, ...M.flatMap((m) => [m === 'nl' ? 15 : 11, 4]), ...(like || tail || two ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
+      title(wd, 1, W, (x.lost.length ? `${long(x.d)}: в выгрузке нет ${x.lost.length % 10 === 1 && x.lost.length % 100 !== 11 ? x.lost.length + ' человека' : x.lost.length + ' человек'}` : `${long(x.d)}: все люди на месте`) + (offText(x) ? `. ${offText(x)}` : ''), x.lost.length ? C.bad : C.dark);
       let q = 2;
-      if (x.lost.length) q = table(wd, 2, x.lost, x, like) + 2;
+      if (x.lost.length) q = table(wd, 2, x.lost, x, M, like) + 2;
       if (two) {
-        title(wd, q, 13, `Имя записано по-разному: ${two}. Это не пропавшие, в сумму не входят`);
-        q = table(wd, q + 1, x.twin, x, true, false) + 2;
+        title(wd, q, W, `Имя записано по-разному: ${two}. Это не пропавшие, в сумму не входят`);
+        q = table(wd, q + 1, x.twin, x, M, true, false) + 2;
       }
       if (x.part.length) {
-        title(wd, q, 13, `Человек в выгрузке есть, но пропал приём пищи: ${x.part.length}`);
-        table(wd, q + 1, x.part, x, tail);
+        title(wd, q, W, `Человек в выгрузке есть, но пропал приём пищи: ${x.part.length}`);
+        table(wd, q + 1, x.part, x, M, tail);
       }
     }
     const m = [...new Set(cmp.map((x) => x.d.slice(0, 7)))].map((k) => `${MONN[+k.slice(5) - 1]} ${k.slice(0, 4)}`).join(', ');

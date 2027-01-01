@@ -35,7 +35,10 @@
     ['b', /breakfast|завтрак/],
     ['l', /lunch|обед/],
     ['d', /din+er|supper|ужин/],
+    ['nl', /night|ночн/],
   ];
+  /* в Туране ночной обед стоит отдельным столбцом: «Night Dinner», «Night Lunch», «Ночной обед». Это не обед и не ужин */
+  const NIGHT = MEALS[3][1];
   /* по воскресеньям ужин подписан стейком: Steak, Stake, Steyk, «Стейк», «Стэйк». Это тоже ужин */
   const STEAK = /st[ea]+[iy]?c?k|ст[еэ]й?к/;
   /* русские и латинские буквы, одинаковые на вид, внутри одного слова («Dinnеr», «Cтейк»): пробуем прочитать и так, и так */
@@ -45,7 +48,7 @@
     hit = (re, c) => re.test(c) || re.test(alike(c, RU, EN)) || re.test(alike(c, EN, RU)),
     isMeal = (c) => hit(STEAK, c) || MEALS.some(([, re]) => hit(re, c));
   /* время приёма: «07:05:44», дата Excel или доля суток */
-  const NAMES = { b: 'завтрак', l: 'обед', d: 'ужин' };
+  const NAMES = { b: 'завтрак', l: 'обед', d: 'ужин', nl: 'ночной обед' };
   const OFTEN = 5; // пропал столько дней и больше — выделяем в сводной
   const time = (v) => {
     if (!has(v)) return '';
@@ -70,8 +73,10 @@
     };
 
   /* столбец «Out of time»: человек пробился раньше или позже приёма, и турникет записал время отдельно.
-     Раскладываем по приёмам: 4–5 и 9–10 часов — завтрак, 11–12 — обед, 16–17 и 21–22 — ужин. Границы включены, последняя — до конца минуты */
-  const EARLY = { b: [['04:00:00', '05:00:59'], ['09:00:00', '10:00:59']], l: [['11:00:00', '12:00:59']], d: [['16:00:00', '17:00:59'], ['21:00:00', '22:00:59']] };
+     Раскладываем по времени. Границы включены, последняя — до конца минуты. Ночной обед переходит через полночь, поэтому у него два куска */
+  const EARLY = { b: [['04:00:00', '11:00:59']], l: [['11:15:00', '15:30:59']], d: [['16:00:00', '23:00:59']], nl: [['23:30:00', '23:59:59'], ['00:00:00', '03:30:59']] };
+  const WHEN = Object.fromEntries(MEALS.map(([k]) => [k, `с ${EARLY[k][0][0].slice(0, 5)} до ${EARLY[k].at(-1)[1].slice(0, 5)}`])), // «с 23:30 до 03:30», для текста на странице
+    mealAt = (t) => MEALS.map(([k]) => k).find((k) => EARLY[k].some(([a, b]) => a <= t && t <= b));
   const times = (v) => {
     const s = typeof v === 'string' ? v : time(v); // в ячейке бывает несколько времён сразу
     return [...s.matchAll(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]m)?/gi)].map(([, h, m, c, ap]) => `${p2(ap ? (+h % 12) + (/p/i.test(ap) ? 12 : 0) : +h)}:${m}:${c || '00'}`);
@@ -81,12 +86,25 @@
     const early = {},
       stray = [];
     for (const t of X.ot.flatMap((j) => times(r[j]))) {
-      const m = MEALS.map(([k]) => k).find((k) => EARLY[k].some(([a, b]) => a <= t && t <= b));
+      const m = mealAt(t);
       if (!m) stray.push(t);
       else if (!eat[m]) early[m] = eat[m] = t;
     }
     return { early, stray };
   };
+
+  /* ужин и ночной обед различаем по времени, а не только по столбцу: 00:40 в «Dinner» — ночной обед, 18:40 в «Night Dinner» — ужин.
+     Переносим, только если того приёма у человека ещё нет. Возвращает, что получилось: 'nl', 'd' или '' */
+  const byTime = (eat) => {
+    for (const [a, b] of [['d', 'nl'], ['nl', 'd']]) {
+      const T = eat[a] && !eat[b] ? times(eat[a]) : [];
+      if (T.length !== 1 || mealAt(T[0]) !== b) continue;
+      [eat[a], eat[b]] = ['', eat[a]];
+      return b;
+    }
+    return '';
+  };
+  const anyMeal = (eat) => MEALS.some(([k]) => eat[k]);
 
   /* где в листе таблица: строка с Full Name и Cost Code */
   const isHead = (r) => r.some((c) => typeof c === 'string' && /cost ?code|кост.?код/i.test(c)) && r.some((c) => typeof c === 'string' && isMeal(c.toLowerCase()));
@@ -94,29 +112,34 @@
     if (h < 0) return null;
     const H = A[h].map((c) => String(c ?? '').toLowerCase()),
       ix = (re) => H.findIndex((c) => hit(re, c)),
-      meals = Object.fromEntries(MEALS.map(([k, re]) => [k, H.findIndex((c) => hit(re, c) && !hit(STEAK, c))])),
+      meals = Object.fromEntries(MEALS.map(([k, re]) => [k, H.findIndex((c) => hit(re, c) && !hit(STEAK, c) && (k === 'nl' || !hit(NIGHT, c)))])),
+      /* один и тот же столбец бывает в файле дважды («3.Dinner» и ещё раз «3.Dinner»): второй дополняет первый */
+      word = (c) => alike(c, RU, EN).replace(/[^a-zа-яё]/g, ''),
+      num = (c) => (c.match(/\d+/) || [''])[0],
+      twin = Object.fromEntries(MEALS.map(([k]) => [k, meals[k] < 0 ? [] : H.flatMap((c, j) => (j !== meals[k] && word(c) === word(H[meals[k]]) && (num(c) === num(H[meals[k]]) || !num(c) || !num(H[meals[k]])) ? [j] : []))])),
       st = H.flatMap((c, j) => (hit(STEAK, c) ? [j] : []));
     /* st — все столбцы стейка. Нет «Dinner» — ужин берём из первого из них, остальные дополняют */
     if (meals.d < 0 && st.length) meals.d = st[0];
-    return { h, H, ot: H.flatMap((c, j) => (/out\W*of\W*time|вне\W*врем/.test(c) ? [j] : [])), nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...meals, st };
+    return { h, H, ot: H.flatMap((c, j) => (/out\W*of\W*time|вне\W*врем/.test(c) ? [j] : [])), nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...meals, st, twin };
   };
 
   /* приём в строке. После времени бывает столбец 1/0: единица без времени — тоже приём. Под объединённой шапкой время может стоять на столбец правее */
   const eaten = (r, X, k) => {
     const one = (j) => time(r[j]) || (X.H[j + 1] ? '' : r[j + 1] === 1 ? 'да' : isClock(r[j + 1]) ? time(r[j + 1]) : '');
     if (X[k] < 0) return '';
-    return one(X[k]) || (k === 'd' ? X.st.filter((j) => j !== X.d).map(one).find(Boolean) || '' : '');
+    return one(X[k]) || [...X.twin[k], ...(k === 'd' ? X.st.filter((j) => j !== X.d) : [])].map(one).find(Boolean) || '';
   };
   /* столбцы со временем, которые сайт не знает: [{col, n}]. Молча их не пропускаем */
   const strange = (A, X) => {
-    const used = new Set([X.nm, X.o, X.dep, X.c, X.dt, X.n, ...[...MEALS.map(([k]) => X[k]), ...X.st, ...X.ot].filter((j) => j >= 0).flatMap((j) => (X.H[j + 1] ? [j] : [j, j + 1]))]),
+    const used = new Set([X.nm, X.o, X.dep, X.c, X.dt, X.n, ...[...MEALS.flatMap(([k]) => [X[k], ...X.twin[k]]), ...X.st, ...X.ot].filter((j) => j >= 0).flatMap((j) => (X.H[j + 1] ? [j] : [j, j + 1]))]),
       n = {};
     A.slice(X.h + 1).forEach((r) => has(r[X.nm]) && r.forEach((v, j) => !used.has(j) && isClock(v) && (n[j] = (n[j] || 0) + 1)));
     return Object.entries(n).filter(([, c]) => c > 2).map(([j, c]) => ({ col: String(A[X.h][j] ?? '').trim() ? `«${String(A[X.h][j]).trim()}»` : `${XLSX.utils.encode_col(+j)} без заголовка`, n: c }));
   };
 
   /* остальные листы нашего файла («Take Away», «Ошибка выгрузки», «Лист1»): их ведут руками, шапка есть не всегда, впереди бывает номер.
-     Порядок один: имя, компания, департамент, кост-код, дата, число приёмов, время (и 1/0 рядом). Опора — ячейка с датой */
+     Порядок один: имя, компания, департамент, кост-код, дата, число приёмов, время (и 1/0 рядом). Опора — ячейка с датой.
+     Порядок приёмов — завтрак, обед, ужин, а если на первом листе есть ночной обед, то такой же, как там */
   const isName = (v) => typeof v === 'string' && v.trim().length < 60 && /\p{L}\s+\p{L}/u.test(v) && !/\d/.test(v),
     /* в строке одно имя без данных: каждое слово с большой буквы, чтобы не принять за человека заголовок */
     onlyName = (v) => isName(v) && v.trim().split(/\s+/).every((w) => /^\p{Lu}/u.test(w)) && !/take|away|total|итог|лист|ошибк|выгруз|report|meals|record|full name/i.test(v),
@@ -126,8 +149,9 @@
     },
     isDay = (v) => (v instanceof Date && v.getFullYear() > 2000) || (typeof v === 'number' && Number.isInteger(v) && v > 40000 && v < 60000) || (typeof v === 'string' && /^\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*$/.test(v) && !!iso(v)); // кост-код вида 03-1-02-00001-25 — не дата
   /* firms — компании с первого листа: если имя в строке забыли, компания не должна сойти за человека */
-  const sideRows = (A, src, r0, firms) => {
+  const sideRows = (A, src, r0, firms, M) => {
     const X = head(A),
+      seq = M.nl < 0 ? ['b', 'l', 'd'] : MEALS.map(([m]) => m).filter((m) => M[m] >= 0).sort((a, b) => M[a] - M[b]),
       out = [],
       bad = [],
       firm = (v) => firms.has(key(v)) || /^\s*(too|тоо|ao|ао|ип|llp)[\s"«]/i.test(v),
@@ -137,7 +161,7 @@
       const r = A[i];
       if (isTotal(r)) continue;
       let q;
-      if (X && X.nm >= 0) q = { nm: X.nm, o: X.o, dep: X.dep, c: X.c, dt: X.dt, b: X.b, l: X.l, d: X.d, two: MEALS.some(([m]) => X[m] >= 0 && bit(r[X[m] + 1])) };
+      if (X && X.nm >= 0) q = { nm: X.nm, o: X.o, dep: X.dep, c: X.c, dt: X.dt, ...Object.fromEntries(MEALS.map(([m]) => [m, X[m]])), two: MEALS.some(([m]) => X[m] >= 0 && bit(r[X[m] + 1])) };
       else {
         const a = r.findIndex(isName); // первое слово в строке, имя это или нет, решаем ниже
         let j = r.findIndex((v, n) => n > a && isDay(v));
@@ -145,7 +169,7 @@
         const at = (n) => (j - n > a ? j - n : -1),
           two = bit(r[j + 3]) || bit(r[j + 5]),
           k = two ? 2 : 1;
-        q = { nm: a, c: at(1), dep: at(2), o: at(3), dt: j, b: j + 2, l: j + 2 + k, d: j + 2 + 2 * k, two };
+        q = { nm: a, c: at(1), dep: at(2), o: at(3), dt: j, ...Object.fromEntries(MEALS.map(([m]) => [m, seq.includes(m) ? j + 2 + seq.indexOf(m) * k : -1])), two };
       }
       const s = (n) => (n < 0 ? '' : String(r[n] ?? '').trim()),
         nm = s(q.nm),
@@ -154,9 +178,10 @@
       MEALS.forEach(([m]) => (eat[m] = q[m] < 0 ? '' : clock(r[q[m]]) || (q.two && (r[q[m] + 1] === 1 || r[q[m] + 1] === '1') ? 'да' : '')));
       if (X && X.nm >= 0) {
         eat.d = eat.d || X.st.map((j) => clock(r[j])).find(Boolean) || '';
+        byTime(eat);
         spread(r, X, eat);
-      }
-      const any = eat.b || eat.l || eat.d,
+      } else byTime(eat);
+      const any = anyMeal(eat),
         dated = q.dt >= 0 && isDay(r[q.dt]);
       if (!man(nm)) {
         if (any) bad.push({ row: i + r0, why: `лист «${src}»: есть приёмы пищи, но нет имени` });
@@ -235,8 +260,9 @@
       MEALS.forEach(([k]) => (eat[k] = eaten(r, Y, k)));
       /* cnt — сколько приёмов в строке, вместе с «Out of time», как в строке Total самой выгрузки */
       const cnt = MEALS.filter(([k]) => eat[k]).length + Y.ot.flatMap((j) => times(r[j])).length,
+        moved = byTime(eat),
         out = spread(r, Y, eat),
-        any = eat.b || eat.l || eat.d || out.stray.length,
+        any = anyMeal(eat) || out.stray.length,
         raw = Y.dt < 0 ? null : r[Y.dt];
       let nm = t[0],
         o = t[1];
@@ -246,7 +272,7 @@
         if (any) bad.push({ row: i + r0, why: 'есть приёмы пищи, но нет имени' });
         continue;
       }
-      const p = { nm, k: key(nm), o, dep: String(r[Y.dep] ?? '').trim(), c: String(r[Y.c] ?? '').trim(), day: iso(raw) || (!has(raw) && now && now[0] === now[1] ? now[0] : null), raw: raw instanceof Date ? '' : String(raw ?? '').trim(), row: i + r0, n: +r[Y.n] || 0, cnt, ...eat, ...out };
+      const p = { nm, k: key(nm), o, dep: String(r[Y.dep] ?? '').trim(), c: String(r[Y.c] ?? '').trim(), day: iso(raw) || (!has(raw) && now && now[0] === now[1] ? now[0] : null), raw: raw instanceof Date ? '' : String(raw ?? '').trim(), row: i + r0, n: +r[Y.n] || 0, cnt, moved, ...eat, ...out };
       if (p.nm === prev?.nm) ((p.dep = p.dep || prev.dep), (p.c = p.c || prev.c));
       rows.push(p);
       prev = p;
@@ -258,7 +284,7 @@
     for (const n of wb.SheetNames)
       if (n !== main && wb.Sheets[n]['!ref']) {
         const a = sheet(n),
-          x = sideRows(a, n, XLSX.utils.decode_range(wb.Sheets[n]['!ref']).s.r + 1, new Set(rows.map((p) => key(p.o))));
+          x = sideRows(a, n, XLSX.utils.decode_range(wb.Sheets[n]['!ref']).s.r + 1, new Set(rows.map((p) => key(p.o))), X);
         more.push(...x.out);
         bad.push(...x.bad);
         for (const r of a) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);
@@ -277,7 +303,7 @@
       const e = m.get(p.k);
       if (!e) m.set(p.k, { ...p, day });
       else {
-        ['o', 'dep', 'c', 'b', 'l', 'd'].forEach((f) => (e[f] = e[f] || p[f]));
+        ['o', 'dep', 'c', ...MEALS.map(([m]) => m)].forEach((f) => (e[f] = e[f] || p[f]));
         e.bare = e.bare && p.bare;
       }
     }
@@ -294,7 +320,8 @@
     split(f).map((o) => {
       /* приём, которого нет в нашем отчёте за день (столбец удалён или пуст у всех), из выгрузки тоже не берём: off. Смотрим только первый лист */
       const L = o.rows.filter((p) => !p.src);
-      const off = MEALS.map(([m]) => m).filter((m) => !L.some((p) => p[m] && !p.early?.[m]));
+      /* ночного обеда обычно нет, это не удалённый столбец: про него решаем при сравнении */
+      const off = MEALS.map(([m]) => m).filter((m) => m !== 'nl' && !L.some((p) => p[m] && !p.early?.[m]));
       /* человек есть на первом листе, а приём записан на другом («take away»): дописываем приём ему. Если такой приём на первом листе уже есть, это повтор, не берём.
          add — что и с какого листа дописано */
       const main = group(L),
@@ -364,7 +391,7 @@
   };
   /* содержимое совпадает до последнего человека */
   const same = (a, b) => {
-    const t = (L) => L.map((p) => [p.k, p.o, p.c, p.b, p.l, p.d].join('|')).sort().join('\n');
+    const t = (L) => L.map((p) => [p.k, p.o, p.c, ...MEALS.map(([m]) => p[m])].join('|')).sort().join('\n');
     return t(a) === t(b);
   };
   /* days: {день: наш файл}, exp: файлы выгрузки → по дням: кого нет */
@@ -400,7 +427,11 @@
       }
       const A = group(f.rows),
         B = group(E.filter((p) => p.day === d)),
-        off = f.off || [],
+        Bd = [...B.values()].flat(),
+        /* приёма нет ни у нас, ни в выгрузке за этот день: сравнивать нечего, об этом не говорим. Так в Permanent и Kerege с ночным обедом */
+        off = [...(f.off || []).filter((m) => !B.size || Bd.some((p) => p[m])), ...(Bd.some((p) => p.nl) && !f.rows.some((p) => p.nl) ? ['nl'] : [])],
+        /* ночной обед только из «Out of time» выгрузки контролю не мешает: в «Total» нашего отчёта он тоже посчитан */
+        blind = off.some((m) => m !== 'nl' || Bd.some((p) => p.nl && !p.early?.nl)),
         on = MEALS.map(([m]) => m).filter((m) => !off.includes(m)),
         /* в выгрузке у человека только приёмы, которых в нашем отчёте нет: за этот день он не считается */
         hush = new Set([...B].filter(([k, L]) => !A.has(k) && L.some((p) => off.some((m) => p[m])) && !L.some((p) => on.some((m) => p[m]))).map(([k]) => k)),
@@ -434,14 +465,14 @@
           continue;
         }
         const gone = on.filter((m) => L.some((p) => p[m]) && !M.some((p) => p[m]));
-        if (gone.length) part.push({ ...L[0], b: '', l: '', d: '', ...Object.fromEntries(gone.map((m) => [m, L.find((p) => p[m])[m]])), stray: [...new Set(M.flatMap((p) => p.stray || []))] });
+        if (gone.length) part.push({ ...L[0], ...Object.fromEntries(MEALS.map(([m]) => [m, ''])), ...Object.fromEntries(gone.map((m) => [m, L.find((p) => p[m])[m]])), stray: [...new Set(M.flatMap((p) => p.stray || []))] });
       }
       const s = (X2) => MEALS.reduce((a, [m]) => ((a[m] = X2.filter((p) => p[m]).length), (a.n += a[m]), a), { n: 0 });
       /* контроль: было в выгрузке при скачивании минус есть сейчас = сколько приёмов исчезло. Столько же мы должны найти */
       const now = E.filter((p) => p.day === d).reduce((n, p) => n + p.cnt, 0),
         twice = [...new Set(lost.map((p) => p.k))].reduce((n, k) => n + (f.rep?.get(k) || 0), 0),
         seen = s(lost).n + s(part).n,
-        ctl = f.was == null ? { no: 'total' } : off.length ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice };
+        ctl = f.was == null ? { no: 'total' } : blind ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice };
       out.push({ d, ctl, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();
@@ -476,13 +507,15 @@
     const K = new Map();
     out.forEach((x) => x.lost?.forEach((p) => {
       const k = key(p.o).replace(/["'«»“”]/g, ''),
-        e = K.get(k) || K.set(k, { o: p.o || 'Компания не указана', who: new Set(), rec: 0, b: 0, l: 0, d: 0, n: 0 }).get(k);
+        e = K.get(k) || K.set(k, { o: p.o || 'Компания не указана', who: new Set(), rec: 0, b: 0, l: 0, d: 0, nl: 0, n: 0 }).get(k);
       e.who.add(p.k);
       e.rec++;
       MEALS.forEach(([m]) => p[m] && (e[m]++, e.n++));
     }));
     const firms = [...K.values()].map((e) => ({ ...e, who: e.who.size })).sort((a, b) => b.who - a.who || b.rec - a.rec || a.o.localeCompare(b.o));
-    return { days: out, twins: [...W.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), firms, people: [...P.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), noFile, noDate: one ? [] : noDate };
+    /* night — показывать ли столбец «Ночной обед»: он есть в нашем отчёте или среди пропавших */
+    const night = out.some((x) => !x.skip && ([...x.lost, ...x.part, ...x.twin].some((p) => p.nl) || days[x.d].rows.some((p) => p.nl && !p.early?.nl)));
+    return { night, days: out, twins: [...W.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), firms, people: [...P.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), noFile, noDate: one ? [] : noDate };
   };
-  return { read, ours, compare, cover, batch, same, key, iso, dmy, MEALS, NAMES, EARLY, OFTEN };
+  return { read, ours, compare, cover, batch, same, key, iso, dmy, MEALS, NAMES, EARLY, WHEN, OFTEN };
 });

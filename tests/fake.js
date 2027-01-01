@@ -88,4 +88,19 @@ const edit = (f, fn) => {
 };
 /* другое название столбца */
 const rename = (f, re, name) => edit(f, (A, h) => (A[h][A[h].findIndex((c) => re.test(c ?? ''))] = name));
-module.exports = {edit, rename, PEOPLE, own, site, month, record, book, X, cut };
+/* Туран: «3.Night Dinner» стоит перед «3.Dinner». Третьего человека в выгрузке нет, у второго пропал ночной обед */
+const turan = () => {
+  const L = [
+      ['Aidar Testov', '06:00:00', '12:10:00', '', '18:40:00'],
+      ['Ivan Primerov', '06:10:00', '', '01:15:00', '19:00:00'],
+      ['Petr Obrazcov', '', '', '00:40:10', ''],
+      ['Saule Primerova', '', '12:20:00', '', '18:10:00'],
+    ],
+    H = ['1.Breakfast', '2.Lunch', '3.Night Dinner', '3.Dinner'],
+    c = ['TOO OBRAZEC', '03-1-02-00002-25'],
+    n = (r) => r.slice(1).filter(Boolean).length;
+  const ours = [[null, 'Total: ' + L.reduce((a, r) => a + n(r), 0)], ['Full Name', 'Organization', 'Department', 'Cost Code', 'Date', 'Nb Meals', ...H.flatMap((h) => [h, null])], ...L.map((r) => [r[0], c[0], 'KITCHEN', c[1], '05.12.2026', n(r), ...r.slice(1).flatMap((v) => [v || null, v ? 1 : 0])])],
+    theirs = [[null, 'From 12/5/2026 to 12/5/2026'], ['Full Name', 'Personnel Number', 'Organization', 'Cost Code', 'Date', 'Nb Meals', ...H.flatMap((h) => [h, ''])], ...L.filter((r, i) => i !== 2).map((r) => (r[0] === 'Ivan Primerov' ? [...r.slice(0, 3), '', r[4]] : r)).map((r) => [r[0], '0', c[0], c[1], '05.12.2026', n(r), ...r.slice(1).flatMap((v) => [v || null, v ? 'Turan Canteen Tripod 1' : ''])])];
+  return { ours: X('Meals_report_by_company_05.12.2026.xlsx', book({ 'Meals report by company (Securi': ours })), site: X('Security_Expert.xlsx', book({ 'Meals report by company (Securi': theirs })) };
+};
+module.exports = {turan, edit, rename, PEOPLE, own, site, month, record, book, X, cut };

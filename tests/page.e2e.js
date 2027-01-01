@@ -310,11 +310,11 @@ const t = (n, c, x) => {
       /* «Out of time» в выгрузке */
       const R = F.PEOPLE.map((r) => [...r]);
       R[0][4] = '04:45:10';
-      R[1][6] = '20:30:00';
+      R[1][6] = '15:45:00';
       const S = R.map((r) => [...r]);
       S[0].splice(4, 1, '');
       S[0][7] = '04:45:10';
-      S[1].splice(6, 1, '', '20:30:00');
+      S[1].splice(6, 1, '', '15:45:00');
       await p.click('[data-clear="own"]');
       await p.click('[data-clear="site"]');
       await p.setInputFiles('#f-own', [F.own(4, R)]);
@@ -323,8 +323,8 @@ const t = (n, c, x) => {
       await p.waitForSelector('.sum');
       await p.waitForTimeout(900);
       const ot = [await txt(p, '#notes'), await txt(p, '#body')];
-      t('Out of time: сказано, сколько разложено и какое время не подошло', /разложено по приёмам: завтрак 1\./.test(ot[0]) && /не подходит ни к одному приёму: 1/.test(ot[0]) && (await p.locator('.stray li').textContent()) === '04.12: Ivan Primerov, 20:30:00', ot);
-      t('человек с ранним завтраком не числится с пропавшим приёмом', /пропал приём пищи: 1/.test(ot[1]) && !/Aidar Testov/.test(ot[1]) && /Ivan Primerov в выгрузке в Out of time: 20:30:00/.test(ot[1]), ot[1]);
+      t('Out of time: сказано, сколько разложено и какое время не подошло', /разложено по приёмам: завтрак 1\./.test(ot[0]) && /не подходит ни к одному приёму: 1/.test(ot[0]) && (await p.locator('.stray li').textContent()) === '04.12: Ivan Primerov, 15:45:00', ot);
+      t('человек с ранним завтраком не числится с пропавшим приёмом', /пропал приём пищи: 1/.test(ot[1]) && !/Aidar Testov/.test(ot[1]) && /Ivan Primerov в выгрузке в Out of time: 15:45:00/.test(ot[1]), ot[1]);
       const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
         w3 = new EJ.Workbook();
       await d3.saveAs(f);
@@ -332,7 +332,35 @@ const t = (n, c, x) => {
       fs.unlinkSync(f);
       const all3 = [];
       w3.getWorksheet('04.12').eachRow((x) => all3.push(x.values.join('|')));
-      t('и в Excel так же', all3.some((x) => /Ivan Primerov.*В выгрузке в Out of time: 20:30:00/.test(x)) && !all3.some((x) => /Aidar Testov/.test(x)), all3);
+      /* Туран: ночной обед отдельным столбцом на странице и в Excel, в обычных файлах его нет */
+      t('без ночного обеда столбца нет ни на странице, ни в Excel', !/Ночной обед/i.test(ot[1]) && !all3.some((x) => /Ночной/.test(x)), ot[1]);
+      const N = F.turan();
+      await p.click('[data-clear="own"]');
+      await p.click('[data-clear="site"]');
+      await p.setInputFiles('#f-own', [N.ours]);
+      await wait(p);
+      await p.setInputFiles('#f-site', [N.site]);
+      await p.waitForSelector('.sum');
+      await p.waitForTimeout(900);
+      const nt = [await txt(p, '#notes'), await txt(p, '#body'), await txt(p, '.sum')];
+      t('Туран: «3.Dinner» рядом с «3.Night Dinner» читается, незнакомых столбцов нет', !/не знает/.test(nt[0]) && !/Ужином считается/.test(nt[0]), nt[0]);
+      t('Туран: пропавший ночной обед виден, контроль сходится', /Ужин Ночной обед Приёмов 1 Petr Obrazcov/.test(nt[1]) && /00:40:10/.test(nt[1]) && /пропал приём пищи: 1/.test(nt[1]) && /01:15:00/.test(nt[1]) && /Контроль сходится/.test(nt[2]), nt);
+      await p.click('[data-v=firms]');
+      t('Туран: столбец есть и в «По компаниям»', /Ужин Ночной обед Приёмов 1 TOO OBRAZEC 1 1 0 0 0 1 1/.test(await txt(p, '#body')), await txt(p, '#body'));
+      await p.click('[data-v=days]');
+      const [dT] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
+        wT = new EJ.Workbook();
+      await dT.saveAs(f);
+      await wT.xlsx.load(fs.readFileSync(f));
+      if (process.env.KEEP) fs.copyFileSync(f, process.env.KEEP);
+      fs.unlinkSync(f);
+      const nd = wT.getWorksheet('05.12'),
+        ns = wT.getWorksheet('Сводная'),
+        flat = [];
+      ns.eachRow((x) => flat.push(x.values.map((v) => v?.result ?? v?.text ?? v).join('|')));
+      t('Туран, Excel: лист дня со столбцом «Ночной обед» и суммой', nd.getCell('N2').value === 'Ночной обед' && nd.getCell('N3').value === '00:40:10' && nd.getCell('O3').value === 1 && nd.getCell('O4').value.formula === 'SUM(O3:O3)', nd.getRow(2).values);
+      t('Туран, Excel: в «Сводной» ночные обеды в общей сумме, по компаниям и по дням', flat.some((x) => /Ночных обедов\|.*\|1$/.test(x)) && flat.some((x) => /TOO OBRAZEC\|TOO OBRAZEC\|1\|1\|0\|0\|0\|1\|1$/.test(x)) && flat.some((x) => /05\.12\.2026\|.*\|4\|3\|1\|0\|0\|0\|1\|0$/.test(x)), flat);
+      t('и в Excel так же', all3.some((x) => /Ivan Primerov.*В выгрузке в Out of time: 15:45:00/.test(x)) && !all3.some((x) => /Aidar Testov/.test(x)), all3);
       await p.click('#theme');
       await p.reload();
       t('выбранная тема запоминается', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark');

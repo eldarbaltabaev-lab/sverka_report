@@ -138,6 +138,29 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   t('завтрак удалён, а человек с листа «Take Away» всё равно ищется', z.off.join() === 'b' && r.lost.map((p) => p.nm + p.b).join() === 'Timur Listov06:07:08', [z.off, r.lost]);
   t('столбцы на месте: сравниваются все три', !own(F.own(5, F.PEOPLE)).off.length);
 }
+/* удалены два столбца сразу, любые; удалены все три — файл не принимаем и другой лист за основной не берём */
+{
+  const re = [/breakfast/i, /lunch/i, /dinner/i],
+    wrong = [],
+    man = (n, i) => [n, 'TOO TOLK', 'SECURITY', '03-1-02-00008-25', ...[0, 1, 2].map((j) => (j === i ? '12:01:01' : ''))],
+    exp = site(F.site([[5, [...F.PEOPLE.slice(1), man('Bb Zavtrak', 0), man('Ll Obed', 1), man('Dd Uzhin', 2)]]]));
+  for (const keep of [0, 1, 2])
+    for (const o of [{}, { whole: false }, { clear: true }])
+      for (const num of [false, true]) {
+        const z = own(re.reduce((f, x, i) => (i === keep ? f : F.cut(f, x, o)), F.own(5, F.PEOPLE, { num }))),
+          r = C.compare({ '2026-12-05': z }, [exp]).days[0];
+        if (z.off.join('') !== 'bld'.replace('bld'[keep], '') || r.lost.map((p) => p.nm).join() !== a[0] || r.sum.n !== 1 || r.part.length || r.extra.map((p) => p.nm).join() !== ['Bb Zavtrak', 'Ll Obed', 'Dd Uzhin'][keep]) wrong.push([keep, o, num, z.off, r]);
+      }
+  t('удалены любые два столбца приёмов: сравнивается только оставшийся', !wrong.length, wrong);
+  const side = { 'Ошибка выгрузки': [['ФИО', 'КОМПАНИЯ', 'ДЕПАРТАМЕНТ', 'КОСТ-КОД', 'ДАТА', null, 'ЗАВТРАК', null, 'ОБЕД', null, 'УЖИН', null], [...b.slice(0, 4), '05.12.2026', 1, '06:00:00', 1]] };
+  let msg = '';
+  try {
+    own(re.reduce((f, x) => F.cut(f, x), F.own(5, F.PEOPLE, { side })));
+  } catch (e) {
+    msg = e.message;
+  }
+  t('удалены все три: файл не принят, лист «Ошибка выгрузки» за основной не взят', /на листе «Meals report.*нет таблицы с приёмами/.test(msg), msg);
+}
 /* «Out of time» в выгрузке: раскладываем по приёмам */
 {
   const P = (nm, b, l, d, ot) => [nm, 'TOO RANO', 'SECURITY', '03-1-02-00007-25', b, l, d, ...(ot ? [ot] : [])],

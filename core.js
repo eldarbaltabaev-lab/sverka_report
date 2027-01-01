@@ -146,7 +146,9 @@
       sheet = (n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }),
       order = [...wb.SheetNames].sort((a, b) => /meals report/i.test(b) - /meals report/i.test(a));
     let A, X, main;
-    for (const n of order) {
+    /* есть лист «Meals report…», но таблицы на нём не видно: другой лист («Ошибка выгрузки») вместо него не берём, счёт был бы неверным */
+    const named = order.filter((n) => /meals report/i.test(n) && wb.Sheets[n]['!ref']);
+    for (const n of named.length ? named : order) {
       if (!wb.Sheets[n]['!ref']) continue;
       const a = sheet(n),
         x = head(a);
@@ -155,6 +157,7 @@
         break;
       }
     }
+    if (!X && named.length) throw new Error(`на листе «${named[0]}» нет таблицы с приёмами пищи: нужен Cost Code и хотя бы один столбец Breakfast, Lunch или Dinner`);
     if (!X) throw new Error('нет таблицы со столбцами Cost Code и Breakfast, Lunch или Dinner');
     if (X.H.some((c) => /take ?away|packed|person name/.test(c)) && !X.H.some((c) => /full name/.test(c))) return { kind: 'record', name, rows: [], days: [] };
     if (X.nm < 0) throw new Error('нет столбца Full Name');

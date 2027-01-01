@@ -16,7 +16,8 @@ button,input{font:inherit;color:inherit}
 .wrap,main,footer{max-width:1240px;margin:0 auto;padding-inline:24px}
 
 /* шапка */
-.hero{position:relative;overflow:hidden;background:#0a2c23;color:#effaf5}
+.hero{position:relative;overflow:hidden;background:#0a2c23;color:#effaf5;
+--sc-idle:#bfe3d5;--sc-ok:#7fe9bd;--sc-lost:#ff8674;--sc-glow:#7fe9bd;--sc-head:#b9ffe0;--sc-paper:none;--sc-edge:none;--sc-line:line}
 .hero .wrap{position:relative;padding-block:54px 132px}
 h1{margin:0;font-size:56px;line-height:1.02;letter-spacing:-.035em;font-weight:780}
 h1 span{display:block;color:#7fe9bd}.work h1 span{display:inline}

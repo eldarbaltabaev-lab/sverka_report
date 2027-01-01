@@ -1,0 +1,69 @@
+/* Общий стиль с «Главной»: раскладывает цвета из /common/suite.js (--s-*) по переменным этого сайта.
+   Действует только при классе suite у <html>. Общий файл не загрузился — остаётся родной зелёный вид из style.css.
+   Расположение блоков и все эффекты здесь прежние, меняются цвета, шрифты, углы и «сканер» в шапке. */
+html.suite{--bg:var(--s-bg);--pp:var(--s-pp);--ink:var(--s-ink);--mu:var(--s-mu);--ln:var(--s-bd);--hv:var(--s-pp2);
+--acc:var(--s-acc);--acc2:var(--s-acc);--on:var(--s-on);--soft:var(--s-soft);--good:var(--s-ok);
+--bad:var(--s-err);--bar1:var(--s-err);--bar2:var(--s-err);--bads:var(--s-errs);--wr:var(--s-wr);--wrs:var(--s-wrs);--sh:var(--s-sh);--bw:1px}
+html.suite body{min-height:100vh;background:var(--s-page);font-family:var(--s-f);overflow-x:clip}
+html.suite #theme{display:none}   /* тема теперь в общей шапке */
+html.suite :is(.wrap,main,footer){max-width:1320px}
+
+/* заголовок как на остальных сайтах: слева название, справа картинка, под ней горизонт (его рисует common/fx.js) */
+html.suite .hero{background:none;color:inherit;overflow:visible}
+html.suite .hero .wrap{padding-block:clamp(24px,3.4vw,42px) 0}
+html.suite h1{font:700 clamp(30px,4vw,42px)/1.08 var(--s-fh);letter-spacing:-.01em}
+html.suite h1 span{display:inline;color:var(--s-acc)}
+html.suite .hero p{display:block;margin:8px 0 0;max-width:600px;color:var(--s-mu);font-size:16px;font-weight:400;text-wrap:balance}
+html.suite main{margin-top:46px}
+html.suite :is(h1,h2){font-variant-numeric:normal}   /* ровные цифры в Lora заодно растягивают пробелы */
+html.suite h2{font-family:var(--s-fh);font-weight:700}
+
+/* сканер: два листа на картинке. Верх картинки на 150px выше горизонта, сжимается вместе с ней */
+html.suite #scan{top:calc(var(--scene-y,166px) - 148px);bottom:auto;right:max(16px,calc((100% - 1320px)/2 + 24px));width:352px;height:122px;-webkit-mask:none;mask:none;transform-origin:100% 148px}
+@media (max-width:1100px){html.suite #scan{transform:scale(.8);opacity:1}html.suite .hero p{max-width:52%}}
+@media (max-width:900px){html.suite #scan{transform:scale(.66)}}
+@media (max-width:760px){html.suite #scan{display:none}html.suite .hero p{max-width:none}html.suite main{margin-top:22px}html.suite .hero .wrap{padding-top:22px}}
+
+/* углы и рамки */
+html.suite :is(.slot,.sum,.chart,.box,.allok,dialog){border-radius:var(--s-r)}
+html.suite :is(.slot,.sum,.chart,.box,.seg,.note.inf,.tabs input,dialog){border:1px solid var(--s-bd)}
+html.suite :is(.b,.note,.st,.seg,.tabs input,.no,.ask label,.x,.sum .b){border-radius:var(--s-r2)}
+html.suite .seg .b{border-radius:calc(var(--s-r2) - 2px)}
+html.suite dialog{box-shadow:var(--s-sh2)}
+html.suite dialog::backdrop{background:color-mix(in srgb,var(--s-ink) 50%,transparent)}
+html.suite[data-theme=dark] dialog::backdrop{background:rgba(3,6,18,.7)}
+html.suite .tabs{background:color-mix(in srgb,var(--s-bg) 88%,transparent);backdrop-filter:blur(6px)}
+html.suite .tabs input:focus-visible{outline-offset:0}
+
+/* кнопки и отметки */
+html.suite :is(.b.main,.seg .b[aria-pressed=true]){background:var(--s-btn);color:#fff;border-color:transparent}
+html.suite .b.main:hover{filter:brightness(1.1)}
+html.suite .sum .b{box-shadow:var(--s-sh2)}
+html.suite .sum .b.done{background:var(--s-ok);color:var(--s-pp)}
+html.suite .b.quiet{background:none;color:var(--s-mu)}html.suite .b.quiet:hover{background:var(--s-errs);color:var(--s-err)}
+html.suite .tape i.on{color:var(--s-on)}
+html.suite .tape i{border-radius:min(6px,var(--s-r2))}
+html.suite .sheets i{border-radius:min(7px,var(--s-r2))}
+html.suite .days{font-family:var(--s-fn)}
+html.suite p.ctl.ok{color:var(--s-ok)}
+html.suite .sum strong{letter-spacing:-.02em}
+
+/* Строгий: чертёж. Списки на бумаге, луч — линейка, столбики прямые и со штриховкой */
+html.suite[data-s=strict] .hero{--sc-idle:#7f9cc6;--sc-ok:#1b55b0;--sc-lost:#cf3a2a;--sc-glow:#1b55b0;--sc-head:#cf3a2a;--sc-paper:#ffffff;--sc-edge:#1b55b0;--sc-line:ruler}
+html.suite[data-s=strict][data-theme=dark] .hero{--sc-idle:#8fb0de;--sc-ok:#dbe9ff;--sc-lost:#ffa294;--sc-glow:#dbe9ff;--sc-head:#ffd666;--sc-paper:#0e2f5e;--sc-edge:#dbe9ff}
+html.suite[data-s=strict] :is(.day,.day u,.trail i,.meter,.load,.load u){border-radius:0}
+html.suite[data-s=strict] .day.hot u{background:repeating-linear-gradient(135deg,var(--s-err) 0 3px,color-mix(in srgb,var(--s-err) 55%,transparent) 3px 6px);box-shadow:inset 0 0 0 1.500px var(--s-err)}
+
+/* Море: списки стоят на барже, луч — волна, столбики скруглены */
+html.suite[data-s=sea] .hero{--sc-idle:#9fb9b9;--sc-ok:#13676e;--sc-lost:#c65f45;--sc-glow:#2a9d8f;--sc-head:#2a9d8f;--sc-paper:#fdfcf6;--sc-edge:#27474f;--sc-line:wave}
+html.suite[data-s=sea][data-theme=dark] .hero{--sc-idle:#54808a;--sc-ok:#6fd0c4;--sc-lost:#f59b83;--sc-glow:#6fd0c4;--sc-head:#8fd8cf;--sc-paper:#0d2a33;--sc-edge:#b8d0d4}
+html.suite[data-s=sea]{--bar1:#dd7a5c;--bar2:#b23a25}html.suite[data-s=sea][data-theme=dark]{--bar1:#f59b83;--bar2:#c65f45}
+html.suite[data-s=sea] .day u{border-radius:12px 12px 5px 5px}
+
+/* Аврора: списки светятся над горами, луч — северное сияние */
+html.suite[data-s=aurora] .hero{--sc-idle:#b9b2dd;--sc-ok:#6d3be0;--sc-lost:#e0336a;--sc-glow:#a78bfa;--sc-head:#a78bfa;--sc-paper:#ffffff;--sc-edge:#9d8ae2;--sc-line:aurora}
+html.suite[data-s=aurora][data-theme=dark] .hero{--sc-idle:#6f63ad;--sc-ok:#5eead4;--sc-lost:#ff7fa3;--sc-glow:#a78bfa;--sc-head:#a78bfa;--sc-paper:#1b1642;--sc-edge:#8a78d6}
+html.suite[data-s=aurora]{--bar1:#f472b6;--bar2:#cf2049}html.suite[data-s=aurora][data-theme=dark]{--bar1:#ff9fc4;--bar2:#e0336a}
+html.suite[data-s=aurora] .day u{border-radius:10px}
+html.suite[data-s=aurora] .load u{background:linear-gradient(90deg,#7c3aed,#4f46e5,#0878a0)}
+@media (prefers-reduced-motion:no-preference){html.suite[data-s=aurora] .fresh .day.hot u{box-shadow:0 8px 20px -8px var(--bar2)}}

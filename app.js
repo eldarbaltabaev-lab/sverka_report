@@ -13,8 +13,16 @@
 
   /* own — наши дни: {день: {day, name, mt, rows, notes, bad, side}}, за день один файл.
      site — файлы выгрузки, take — дни, за которые отвечает каждый. no — дни, не принятые из-за двух файлов сразу: {own: {день: [файлы]}, site: …} */
-  const S = { own: {}, site: [], no: { own: {}, site: {} }, log: [], view: 'days', day: null, q: '', busy: 0, live: { own: [], site: [] } };
+  const S = { own: {}, site: [], no: { own: {}, site: {} }, log: [], view: { '#lyudi': 'people', '#kompanii': 'firms' }[location.hash] || 'days', day: null, q: '', busy: 0, live: { own: [], site: [] } };
   let R = null;
+  /* общая шапка с «Главной»: отклик на удачное действие и строка в карточке. В память браузера идут только числа, без имён и файлов */
+  const cheer = (t) => window.SUITE?.cheer(t);
+  const markDay = (o) => {
+    if (!window.SUITE) return;
+    try {
+      localStorage.setItem('suite-day-sverka', JSON.stringify({ ts: Date.now(), ...o }));
+    } catch {}
+  };
 
   /* ── загрузка: файлы накладываются на уже загруженные ── */
   async function add(slot, list) {
@@ -346,7 +354,11 @@
       })
       .join('')}</div></section>
     <div class="tabs"><div class="seg"><button class="b" data-v="days" aria-pressed="${S.view === 'days'}">По дням</button><button class="b" data-v="people" aria-pressed="${S.view === 'people'}">По людям</button><button class="b" data-v="firms" aria-pressed="${S.view === 'firms'}">По компаниям</button></div><input type="search" id="q" placeholder="Найти по имени, компании или кост-коду" aria-label="Поиск" value="${esc(S.q)}"></div><div id="body" class="in">${body()}</div>`;
-    if (fresh) Fx.count(document.querySelectorAll('.sum strong'));
+    if (fresh) {
+      Fx.count(document.querySelectorAll('.sum strong'));
+      markDay({ days: C.length, lost: n ? R.people.length : 0, n });
+      if (!n) cheer('Никто не пропал');
+    }
   }
 
   /* ── события ── */
@@ -391,6 +403,7 @@
       t.disabled = false;
       t.textContent = ok ? 'Готово ✓' : 'Скачать Excel';
       t.classList.toggle('done', ok);
+      if (ok) cheer('Excel готов');
       setTimeout(() => (t.classList.remove('done'), (t.textContent = 'Скачать Excel')), 1800);
     }
   });

@@ -32,12 +32,12 @@ button{font:inherit;color:inherit}
 .note.bad{background:var(--bads);border-color:var(--bad)}
 .note.inf{background:var(--pp);border-color:var(--ln)}
 .note ul{margin:6px 0 0;padding-left:20px}.note li{margin:3px 0;overflow-wrap:anywhere}
-.note select{font:inherit;color:inherit;background:var(--pp);border:1px solid var(--ln);border-radius:6px;padding:4px 8px;max-width:100%}
 summary{cursor:pointer;font-weight:600}
 
 .sum{display:flex;flex-wrap:wrap;align-items:center;gap:14px 34px;margin-top:20px;padding:20px 22px;background:var(--pp);border-radius:12px;border:1px solid var(--ln)}
 .sum div{line-height:1.25}.sum strong{display:block;font-size:34px;letter-spacing:-.02em}.sum .hot strong{color:var(--bad)}.sum span{color:var(--mu)}
 .sum .b{margin-left:auto;min-height:52px;padding-inline:26px;font-size:17px}
+.sum p{flex-basis:100%;margin:0;color:var(--mu);font-size:15px}
 .sum.ok strong{color:var(--acc)}
 
 .days{display:grid;grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:6px;margin-top:16px}
@@ -69,3 +69,17 @@ tr.tot td{font-weight:700;background:var(--soft)}
 @media (max-width:760px){.top,main,footer{padding-inline:14px}h1{font-size:27px}.slots{grid-template-columns:1fr}.sum .b{margin-left:0;width:100%}}
 @media (prefers-reduced-motion:no-preference){.b,.day,.slot{transition:background .15s,border-color .15s}}
 tr.often td{background:var(--bads)}tr.often b{color:var(--bad)}
+
+.note em,dialog em{font-style:normal;font-size:13.5px;color:var(--wr);background:var(--wrs);padding:1px 7px;border-radius:5px}
+small{color:var(--mu);font-size:14px}td small{color:var(--wr)}
+.st details{margin-top:8px}.fl{list-style:none;margin:8px 0 0;padding:0;max-height:260px;overflow:auto}
+.fl li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:3px 0;border-top:1px solid var(--ln);font-size:15px}.fl b{font-size:15px}
+.x{flex:none;min-width:40px;min-height:36px;border:0;border-radius:6px;background:none;color:var(--mu);cursor:pointer}.x:hover{background:var(--bads);color:var(--bad)}
+dialog{width:min(640px,calc(100vw - 28px));max-height:min(86vh,760px);padding:24px 26px;border:1px solid var(--ln);border-radius:14px;background:var(--pp);color:var(--ink);overflow:auto;box-shadow:0 24px 70px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(10,20,16,.5)}
+dialog h2{font-size:22px;margin-bottom:10px}dialog p{margin:0 0 10px;color:var(--mu)}
+dialog ul{margin:10px 0;padding-left:20px}dialog li{margin:8px 0;overflow-wrap:anywhere}
+.ask{list-style:none;padding:0!important}.ask label{display:flex;gap:12px;padding:10px 12px;border-radius:8px;background:var(--hv);cursor:pointer}
+dialog input{flex:none;width:20px;height:20px;margin:3px 0 0;accent-color:var(--acc)}.allb{display:flex;gap:10px;font-weight:600;cursor:pointer}
+dialog .bar{position:sticky;bottom:-24px;margin:16px -26px -24px;padding:14px 26px;background:var(--pp);border-top:1px solid var(--ln)}
+dialog small{white-space:nowrap}

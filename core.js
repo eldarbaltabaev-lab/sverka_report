@@ -143,6 +143,29 @@
     L.forEach((p) => (m.get(p.k) || m.set(p.k, []).get(p.k)).push(p));
     return m;
   };
+  /* за какие дни отвечает файл выгрузки: весь период «From … to …», а без него — от первой даты до последней */
+  const cover = (f) => {
+    const a = f.from || f.days[0],
+      b = f.to || f.days[f.days.length - 1],
+      o = [];
+    if (a && b) for (let t = Date.parse(a); t <= Date.parse(b) && o.length < 400; t += 864e5) o.push(new Date(t).toISOString().slice(0, 10));
+    return [...new Set([...o, ...f.days])].sort();
+  };
+  /* одна пачка файлов: за один день должен быть один файл. Дни, на которые претендуют несколько, не принимаем совсем —
+     какой из файлов верный, решает человек. L: [{name, days}] → {ok: [{f, days}], no: [{day, files}]} */
+  const batch = (L) => {
+    const m = new Map();
+    L.forEach((f) => f.days.forEach((d) => (m.get(d) || m.set(d, []).get(d)).push(f)));
+    return {
+      ok: L.map((f) => ({ f, days: f.days.filter((d) => m.get(d).length === 1) })).filter((x) => x.days.length),
+      no: [...m].filter(([, v]) => v.length > 1).sort(([a], [b]) => a.localeCompare(b)).map(([day, files]) => ({ day, files })),
+    };
+  };
+  /* содержимое совпадает до последнего человека */
+  const same = (a, b) => {
+    const t = (L) => L.map((p) => [p.k, p.o, p.c, p.b, p.l, p.d].join('|')).sort().join('\n');
+    return t(a) === t(b);
+  };
   /* days: {день: наш файл}, exp: файлы выгрузки → по дням: кого нет */
   const compare = (days, exp) => {
     const E = exp.flatMap((f) => f.rows),
@@ -150,7 +173,8 @@
       one = exp.length && exp.every((f) => f.from && f.from === f.to) ? [...new Set(exp.map((f) => f.from))] : null;
     if (one && one.length === 1) noDate.forEach((p) => (p.day = one[0]));
     const inB = new Set(E.map((p) => p.day).filter(Boolean)),
-      covered = (d) => inB.has(d) || exp.some((f) => f.from && f.to && f.from <= d && d <= f.to) || (inB.size > 1 && d >= [...inB].sort()[0] && d <= [...inB].sort().pop()),
+      span = new Set(exp.flatMap((f) => (f.take ? [...f.take] : cover(f)))),
+      covered = (d) => inB.has(d) || span.has(d),
       out = [];
     for (const d of Object.keys(days).sort()) {
       const f = days[d];
@@ -211,5 +235,5 @@
     const firms = [...K.values()].map((e) => ({ ...e, who: e.who.size })).sort((a, b) => b.who - a.who || b.rec - a.rec || a.o.localeCompare(b.o));
     return { days: out, firms, people: [...P.values()].sort((a, b) => b.days.length - a.days.length || a.nm.localeCompare(b.nm)), noFile, noDate: one ? [] : noDate };
   };
-  return { read, ours, compare, key, iso, dmy, MEALS, OFTEN };
+  return { read, ours, compare, cover, batch, same, key, iso, dmy, MEALS, OFTEN };
 });

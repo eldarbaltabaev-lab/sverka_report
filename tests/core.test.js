@@ -55,6 +55,9 @@ x = site(F.site([[5, [a, b]], [6, [a, b]]], { byMan: true, from: 5, to: 6 }));
 t('выгрузка, где имя стоит один раз на несколько дней, читается', x.rows.length === 4 && x.rows.every((p) => p.nm && p.day), x.rows.map((p) => [p.nm, p.day]));
 x = C.ours(site(F.site([[5, [a, b]], [6, [a]]])));
 t('наш файл за несколько дней раскладывается по датам', x.length === 2 && x[0].rows.length === 2 && x[1].rows.length === 1, x.map((z) => [z.day, z.rows.length]));
+const bt = C.batch([{ name: 'a', days: ['1', '2'] }, { name: 'b', days: ['2'] }, { name: 'c', days: ['3'] }]);
+t('пачка: спорный день не принят, остальные приняты', bt.no.length === 1 && bt.no[0].day === '2' && bt.no[0].files.length === 2 && bt.ok.map((z) => z.f.name + z.days).join() === 'a1,c3', bt);
+t('период выгрузки: все дни от From до to', C.cover({ from: '2026-12-30', to: '2027-01-02', days: ['2026-12-31'] }).join() === '2026-12-30,2026-12-31,2027-01-01,2027-01-02');
 t('Record узнан и не считается', C.read(F.record().buffer, 'Record').kind === 'record');
 let e = '';
 try {

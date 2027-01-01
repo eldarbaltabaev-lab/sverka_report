@@ -46,7 +46,7 @@ const t = (n, c, x) => {
       await p.setInputFiles('#f-site', [M.site]);
       await wait(p);
       const sum = await txt(p, '.sum');
-      t('итог: 2 человека, 13 записей, 11 дней из 31', /^2 человека пропали 13 записей по дням \d+ приёмов пищи 11 из 31/.test(sum), sum);
+      t('итог: 2 человека, 13 пропаж, 11 дней из 31', /^2 человека пропали 13 пропаж за все дни \d+ приёмов пищи 11 из 31/.test(sum), sum);
       t('календарь: 31 день, красных 11', (await p.locator('.day').count()) === 31 && (await p.locator('.day.hot').count()) === 11);
       await p.click('.day[data-d="2026-12-05"]');
       const d5 = await txt(p, '#body');
@@ -81,7 +81,7 @@ const t = (n, c, x) => {
         };
       const sv = dump(wb.worksheets[0]),
         row = (x) => sv.find((r) => r.some((v) => v === x));
-      t('сводная: общая сумма', row('Не хватает людей')[2] === 2 && row('Записей по дням')[2] === 13, [row('Не хватает людей'), row('Записей по дням')]);
+      t('сводная: общая сумма', row('Не хватает людей')[2] === 2 && row('Пропаж за все дни (человек × день)')[2] === 13, [row('Не хватает людей'), row('Пропаж за все дни (человек × день)')]);
       t('сводная: компании', JSON.stringify(row('AO "PRIMER-KAZAKHSTAN"').slice(3, 9)) === '[1,10,10,10,10,30]', row('AO "PRIMER-KAZAKHSTAN"'));
       t('сводная: кто пропадал часто, сколько дней подряд и какие', JSON.stringify(row('Aidar Testov').slice(4)) === '[10,10,31,30,"32 %","03.12–12.12"]', row('Aidar Testov'));
       const A = wb.getWorksheet('05.12'),
@@ -95,24 +95,85 @@ const t = (n, c, x) => {
     (async () => {
       const p = await open(),
         bad5 = F.own(5, F.PEOPLE, { date: { 1: '05,12,2026' } });
-      await p.setInputFiles('#f-own', [bad5, { ...F.own(5, F.PEOPLE.slice(0, 3)), name: 'Report 05.12 копия.xlsx' }, F.record(), F.X('заметки.xlsx', F.book({ A: [['текст']] })), { name: 'фото.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') }]);
-      await wait(p);
-      const n = await txt(p, '#notes');
-      t('два файла за день: сказано, можно выбрать', /За один день несколько наших файлов/.test(n) && (await p.locator('select[data-day]').count()) === 1, n);
+      const w = () => txt(p, 'dialog'),
+        put = async (slot, L) => {
+          await p.setInputFiles('#f-' + slot, L);
+          await p.waitForFunction(() => document.querySelector('dialog') || !document.querySelector('[data-pick]').disabled);
+          await p.waitForTimeout(30);
+        },
+        press = async (v) => {
+          await p.click(`dialog button[value=${v}]`);
+          await p.waitForFunction(() => !document.querySelector('[data-pick]').disabled);
+          await p.waitForTimeout(30);
+        },
+        copy = (f, name) => ({ ...f, name });
+      await put('own', [bad5, F.record(), F.X('заметки.xlsx', F.book({ A: [['текст']] })), { name: 'фото.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') }]);
+      let n = await txt(p, '#notes');
       t('Record, чужой Excel и картинка названы', /Record здесь не нужны, пропущены: 1/.test(n) && /заметки\.xlsx: нет таблицы/.test(n) && /Не Excel, пропущены: 1/.test(n), n);
       t('неверная дата: строка и человек названы', /строка 4: Ivan Primerov, дата «05,12,2026» не читается/.test(n), n);
-      await p.setInputFiles('#f-own', [F.site([[5, F.PEOPLE.slice(0, 2)]])]);
+      await put('own', [F.site([[5, F.PEOPLE.slice(0, 2)]])]);
+      t('выгрузка в первом слоте сама уходит во второй', /положено во второй слот/.test(await txt(p, '#notes')) && /05\.12/.test(await txt(p, '#s-site [data-st]')));
+      t('сравнение: нет троих', /^3 человека/.test(await txt(p, '.sum')), await txt(p, '.sum'));
+
+      /* тот же день ещё раз: вопрос */
+      const less = copy(F.own(5, F.PEOPLE.slice(0, 3)), 'Report 05.12 исправленный.xlsx');
+      await put('own', [less]);
+      n = await w();
+      t('тот же день ещё раз: сайт спрашивает и называет оба файла', /Этот день уже загружен\. Заменить файл\?/.test(n) && /Сейчас: Meals_report_by_company_05\.12\.2026\.xlsx людей 5/.test(n) && /Новый: Report 05\.12 исправленный\.xlsx людей 3/.test(n), n);
+      await press('no');
+      t('«Оставить прежний»: ничего не изменилось', /^3 человека/.test(await txt(p, '.sum')) && /Оставлены прежние файлы: 5 декабря/.test(await txt(p, '#notes')), await txt(p, '.sum'));
+      await put('own', [less]);
+      await p.keyboard.press('Escape');
       await wait(p);
-      t('выгрузка в первом слоте сама уходит во второй', /положено во второй слот/.test(await txt(p, '#notes')) && /за 05\.12\.2026/.test(await txt(p, '#s-site [data-st]')));
-      await p.selectOption('select[data-day]', bad5.name);
-      t('выбран другой файл за день: пересчитано', /^3 человека/.test(await txt(p, '.sum')), await txt(p, '.sum'));
-      await p.selectOption('select[data-day]', 'Report 05.12 копия.xlsx');
-      t('и обратно', /^1 человек пропал/.test(await txt(p, '.sum')), await txt(p, '.sum'));
-      await p.setInputFiles('#f-site', [{ ...F.site([[5, F.PEOPLE]]), name: 'Выгрузка новая.xlsx' }]);
-      await wait(p);
-      t('новая выгрузка за тот же день заменяет прежнюю, об этом сказано', /Прежняя выгрузка .* заменена/.test(await txt(p, '#notes')) && /Никто не пропал/.test(await txt(p, '#res')), await txt(p, '#res'));
+      t('Esc — тоже «оставить»', /^3 человека/.test(await txt(p, '.sum')));
+      await put('own', [less]);
+      await press('yes');
+      t('«Заменить»: пересчитано по новому файлу', /^1 человек пропал/.test(await txt(p, '.sum')) && /Заменено: 5 декабря/.test(await txt(p, '#notes')), await txt(p, '.sum'));
+
+      /* в пачке два файла за один день */
+      await put('own', [F.own(6, F.PEOPLE), F.own(7, F.PEOPLE), copy(F.own(7, F.PEOPLE), 'Report 07.12 (1).xlsx'), F.own(5, F.PEOPLE), copy(F.own(5, F.PEOPLE.slice(1)), 'Report 05.12 старый.xlsx'), F.own(8, F.PEOPLE)]);
+      n = await w();
+      t('два файла за день в одной пачке: объявлено, что не приняты, оба названы', /Эти файлы не приняты/.test(n) && /дней: 2/.test(n) && /7 декабря содержимое одинаковое/.test(n) && /Report 07\.12 \(1\)\.xlsx/.test(n) && /Report 05\.12 старый\.xlsx/.test(n) && /загрузите один правильный/.test(n), n);
+      if (SHOT) await p.screenshot({ path: SHOT + 'refused.png' });
+      await press('ok');
+      n = await txt(p, '#s-own [data-st]');
+      t('остальные из пачки загружены, 7-го нет, за 5-е остался прежний', /^3 файла, 3 дня/.test(n) && /Нет файлов за: 07\.12/.test(n) && /остался прежний файл: Report 05\.12 исправленный/.test(await txt(p, '#notes')), n);
+      t('объявление во всю ширину страницы', (await p.locator('.denied').boundingBox()).width > 900);
+      t('объявление остаётся на странице', /Не приняты наши файлы, дней: 2/.test(await txt(p, '#notes .denied')));
+      await put('own', [F.own(7, F.PEOPLE)]);
+      n = await txt(p, '#notes .denied');
+      t('догрузили правильный за 7-е: строка из объявления ушла, вопроса нет', /дней: 1/.test(n) && !/7 декабря/.test(n) && !(await p.locator('dialog').count()), n);
+
+      /* вся пачка поверх */
+      await put('own', [5, 6, 7, 8, 9].map((d) => F.own(d, F.PEOPLE.slice(0, 4))));
+      n = await w();
+      t('пачка поверх загруженного: один вопрос на все дни', /Уже загружено раньше: 4\. Заменить файлы\?/.test(n) && (await p.locator('dialog li input').count()) === 4, n);
+      if (SHOT) await p.screenshot({ path: SHOT + 'ask.png' });
+      await p.click('dialog li:nth-child(2) label');
+      await press('yes');
+      n = await txt(p, '#notes');
+      t('снята галочка у одного дня: он остался, остальные заменены, новый день добавлен', /Заменено: 5 декабря, 7 декабря, 8 декабря/.test(n) && /Оставлены прежние файлы: 6 декабря/.test(n) && /^5 файлов, 5 дней/.test(await txt(p, '#s-own [data-st]')) && !/Не приняты/.test(n), n);
+      await p.click('#s-own summary');
+      await p.click('#s-own [data-id="2026-12-06"]');
+      t('один файл можно убрать, список остаётся открытым', /^4 файла, 4 дня/.test(await txt(p, '#s-own [data-st]')) && (await p.locator('#s-own .fl li').count()) === 4);
+
+      /* выгрузка: те же правила */
+      const S1 = copy(F.site(range(5, 9).map((d) => [d, F.PEOPLE])), 'Выгрузка новая.xlsx');
+      await put('site', [S1]);
+      n = await w();
+      t('выгрузка за тот же день: вопрос', /Выгрузка за 05\.12/.test(n), n);
+      await press('no');
+      n = await txt(p, '#s-site [data-st]');
+      t('«Оставить»: 5-е из прежней выгрузки, остальные дни из новой', /2 файла/.test(n) && /05\.12–09\.12/.test(n) && /строк с людьми: 22/.test(n), n);
+      await put('site', [S1]);
+      await press('yes');
+      n = await txt(p, '#s-site [data-st]');
+      t('«Заменить»: осталась одна новая выгрузка', /1 файл/.test(n) && /строк с людьми: 25/.test(n) && /Никто не пропал/.test(await txt(p, '#res')), n);
       await p.click('[data-clear="site"]');
-      t('«Убрать» очищает слот', /Перетащите файл сюда/.test(await txt(p, '#s-site [data-st]')));
+      await put('site', [S1, copy(S1, 'Выгрузка новая (1).xlsx')]);
+      n = await w();
+      t('две выгрузки за одни дни сразу: не приняты, дни одной строкой', /Не приняты файлы выгрузки, дней: 5/.test(n) && /05\.12–09\.12 содержимое одинаковое/.test(n) && /Перетащите файл сюда/.test(await txt(p, '#s-site [data-st]')), n);
+      await press('ok');
       await p.close();
     })(),
     (async () => {

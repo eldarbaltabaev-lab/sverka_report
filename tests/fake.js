@@ -28,7 +28,7 @@ const own = (d, L, { num, date = {}, side } = {}) => {
   const s = sums(L),
     z = num ? [''] : [];
   A.push([...z, L[0][1], 'Total', '', '', `${p2(d)}.12.2026`, 1, 1, '', 1, '', 1, ''], [...z, null, 'Grand Total', '', '', `${p2(d)}.12.2026`, s[0] + s[1] + s[2], s[0], '', s[1], '', s[2], '']);
-  return X(`Meals_report_by_company_${p2(d)}.12.2026.xlsx`, fmt(book({ 'Meals report by company (Securi': A, ...(side ? { 'Take Away': [['Take away'], ...side] } : {}) })));
+  return X(`Meals_report_by_company_${p2(d)}.12.2026.xlsx`, fmt(book({ 'Meals report by company (Securi': A, ...(Array.isArray(side) ? { 'Take Away': [['Take away'], ...side] } : side || {}) })));
 };
 /* выгрузка: дни [[число, люди]]. byMan — по людям, имя только в первой из его строк */
 const site = (D, { from = D[0][0], to = D[D.length - 1][0], byMan } = {}) => {

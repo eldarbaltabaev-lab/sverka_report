@@ -39,7 +39,35 @@ t('пропал только ужин: человек найден, приём �
 x = cmp([a, b], [a, a, b, c]);
 t('дубль и лишний человек в выгрузке не мешают', !x.lost.length && x.extra.length === 1 && x.dup === 1, x);
 x = C.compare({ '2026-12-05': own(F.own(5, [a, b], { side: [[c[0]]] })) }, [site(F.site([[5, [a, b, c]]]))]).days[0];
-t('лишний объяснён листом «Take Away» нашего файла', x.extra[0].why === 'Take Away', x.extra);
+t('человек только с листа «Take Away» — наш, в выгрузке он не лишний', !x.extra.length && x.a === 3, x.extra);
+/* остальные листы: с номером и без, с шапкой и без, дата числом, повторы, заголовки */
+const five = own(
+  F.own(5, [a, b], {
+    side: {
+      'Ошибка выгрузки': [
+        ['Зарегистрированы множество раз'],
+        ['ФИО', 'КОМПАНИЯ', 'ДЕПАРТАМЕНТ', 'КОСТ-КОД', 'ДАТА', null, 'ЗАВТРАК', null, 'ОБЕД', null, 'УЖИН', null],
+        [b[0], b[1], b[2], b[3], 46361, 1, null, 0, null, 0, '19:30:00', 1, 'Лишние приёмы удалены', b[0]],
+        ['Сотрудники были переведены в другую компанию', null, null, null, null, null, null, null, null, null, null, null, 'Был удалён с отчёта'],
+        ['Timur Listov', 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', 46361, 2, null, 0, '12:01:02', 1, '18:03:04', 1, null, 'Timur Listov'],
+      ],
+      'take away': [
+        ['Сотрудники взяли завтрак с собой'],
+        ['113', 'Timur Listov', 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '05.12.2026', '1', '06:07:08'],
+        [114, 'Lena Bokova', 'TOO BOKOVOY', 'COMMERCIAL', 820501, '05.12.2026', 1, '05:17:55', 1, 'пояснение', 'Lena Bokova'],
+        [115, a[0], a[1], a[2], a[3], '05.12.2026', 1, '05:59:06', 1],
+      ],
+      Лист3: [['Marat Odinokov'], ['Просто заметка для себя']],
+    },
+  }),
+);
+const add = five.rows.filter((p) => p.src);
+t('другие листы: взяты только те, кого нет на первом, без повторов', five.rows.length === 5 && add.map((p) => p.nm).join() === 'Timur Listov,Lena Bokova,Marat Odinokov', add);
+t('данные с листа с шапкой, недостающий завтрак — с другого листа', JSON.stringify([add[0].o, add[0].dep, add[0].c, add[0].b, add[0].l, add[0].d, add[0].src]) === JSON.stringify(['TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '06:07:08', '12:01:02', '18:03:04', 'Ошибка выгрузки']), add[0]);
+t('лист без шапки и с номером впереди', JSON.stringify([add[1].o, add[1].c, add[1].b, add[1].l, add[1].src]) === JSON.stringify(['TOO BOKOVOY', '820501', '05:17:55', '', 'take away']), add[1]);
+t('на листе одно имя: ищем и говорим, что времени нет', five.notes.length === 1 && /лист «Лист3»: нет ни одного времени/.test(five.notes[0].why), five.notes);
+x = C.compare({ '2026-12-05': five }, [site(F.site([[5, [a, b, ['Lena Bokova', ...c.slice(1)]]]]))]).days[0];
+t('пропавшие с других листов попадают в список, найденные — нет', x.lost.map((p) => p.nm + '/' + p.src).join() === 'Timur Listov/Ошибка выгрузки,Marat Odinokov/Лист3', x.lost);
 const two = (k) => Object.fromEntries([5, 6, 7].map((d) => [`2026-12-0${d}`, own(F.own(d, [a, b]))]));
 x = C.compare(two(), [site(F.site([[5, [a, b]], [7, [a, b]]], { from: 5, to: 7 }))]);
 t('в выгрузке нет целого дня: пропали все, и об этом сказано', x.days[1].whole && x.days[1].lost.length === 2, x.days[1]);

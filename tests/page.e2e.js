@@ -209,6 +209,20 @@ const t = (n, c, x) => {
       await p.waitForTimeout(1100);
       const s = await txt(p, '.sum');
       t('брошено мимо слотов: всё разложено само, числа верные', /^2 человека пропали 12 пропаж за все дни 36 приёмов пищи 10 из 12/.test(s), s);
+      /* человек только с листа «Take Away» */
+      await p.click('[data-clear="own"]');
+      await p.setInputFiles('#f-own', [F.own(1, F.PEOPLE, { side: [['Timur Listov', 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '01.12.2026', 1, '06:07:08', 1]] })]);
+      await p.waitForFunction(() => /Timur Listov/.test(document.querySelector('#body')?.innerText || ''));
+      await p.waitForTimeout(900);
+      t('пропавший с другого листа: в таблице и в замечании назван лист', /Timur Listov с листа «Take Away» TOO LISTOK/.test(await txt(p, '#body')) && /С других листов добавлено: 1/.test(await txt(p, '#notes')), [await txt(p, '#body'), await txt(p, '#notes')]);
+      const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
+        wb = new EJ.Workbook(),
+        f = path.join(os.tmpdir(), 'side-' + process.pid + '.xlsx');
+      await dl.saveAs(f);
+      await wb.xlsx.load(fs.readFileSync(f));
+      fs.unlinkSync(f);
+      const r = wb.getWorksheet('01.12').getRow(3);
+      t('и в Excel: данные человека и лист в примечании', r.getCell(2).value === 'Timur Listov' && r.getCell(8).value === '06:07:08' && r.getCell(14).value === 'С листа «Take Away»', r.values);
       await p.click('#theme');
       await p.reload();
       t('выбранная тема запоминается', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark');

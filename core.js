@@ -50,11 +50,57 @@
 
   /* где в листе таблица: строка с Full Name и Cost Code */
   const head = (A) => {
-    const h = A.findIndex((r) => r.some((c) => /cost ?code/i.test(c ?? '')) && r.some((c) => /breakfast|завтрак/i.test(c ?? '')));
+    const h = A.findIndex((r) => r.some((c) => /cost ?code|кост.?код/i.test(c ?? '')) && r.some((c) => /breakfast|завтрак/i.test(c ?? '')));
     if (h < 0) return null;
     const H = A[h].map((c) => String(c ?? '').toLowerCase()),
       ix = (re) => H.findIndex((c) => re.test(c));
-    return { h, H, nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...Object.fromEntries(MEALS.map(([k, re]) => [k, ix(re)])) };
+    return { h, H, nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...Object.fromEntries(MEALS.map(([k, re]) => [k, ix(re)])) };
+  };
+
+  /* остальные листы нашего файла («Take Away», «Ошибка выгрузки», «Лист1»): их ведут руками, шапка есть не всегда, впереди бывает номер.
+     Порядок один: имя, компания, департамент, кост-код, дата, число приёмов, время (и 1/0 рядом). Опора — ячейка с датой */
+  const isName = (v) => typeof v === 'string' && v.trim().length < 60 && /\p{L}\s+\p{L}/u.test(v) && !/\d/.test(v),
+    /* в строке одно имя без данных: каждое слово с большой буквы, чтобы не принять за человека заголовок */
+    onlyName = (v) => isName(v) && v.trim().split(/\s+/).every((w) => /^\p{Lu}/u.test(w)) && !/take|away|total|итог|лист|ошибк|выгруз|report|meals|record|full name/i.test(v),
+    clock = (v) => {
+      const t = time(v);
+      return /^\d{1,2}:\d{2}/.test(t) ? t : '';
+    },
+    isDay = (v) => (v instanceof Date && v.getFullYear() > 2000) || (typeof v === 'number' && Number.isInteger(v) && v > 40000 && v < 60000) || (typeof v === 'string' && /^\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*$/.test(v) && !!iso(v)); // кост-код 03-1-02-04171-25 — не дата
+  const sideRows = (A, src, r0) => {
+    const X = head(A),
+      out = [],
+      bad = [],
+      bit = (v) => v === 0 || v === 1 || v === '0' || v === '1';
+    for (let i = X && X.nm >= 0 ? X.h + 1 : 0; i < A.length; i++) {
+      const r = A[i];
+      let q;
+      if (X && X.nm >= 0) q = { nm: X.nm, o: X.o, dep: X.dep, c: X.c, dt: X.dt, b: X.b, l: X.l, d: X.d, two: MEALS.some(([m]) => X[m] >= 0 && bit(r[X[m] + 1])) };
+      else {
+        const a = r.findIndex(isName);
+        let j = r.findIndex((v, n) => n > a && isDay(v));
+        if (j < 0) j = a + 4;
+        const at = (n) => (j - n > a ? j - n : -1),
+          two = bit(r[j + 3]) || bit(r[j + 5]),
+          k = two ? 2 : 1;
+        q = { nm: a, c: at(1), dep: at(2), o: at(3), dt: j, b: j + 2, l: j + 2 + k, d: j + 2 + 2 * k, two };
+      }
+      const s = (n) => (n < 0 ? '' : String(r[n] ?? '').trim()),
+        nm = s(q.nm),
+        eat = {};
+      if (/^((sub|grand)\s*)?total$/i.test(nm) || /^((sub|grand)\s*)?total$/i.test(s(q.o))) continue;
+      MEALS.forEach(([m]) => (eat[m] = q[m] < 0 ? '' : clock(r[q[m]]) || (q.two && (r[q[m] + 1] === 1 || r[q[m] + 1] === '1') ? 'да' : '')));
+      const any = eat.b || eat.l || eat.d,
+        dated = q.dt >= 0 && isDay(r[q.dt]);
+      if (!isName(nm)) {
+        if (any) bad.push({ row: i + r0, why: `лист «${src}»: есть приёмы пищи, но нет имени` });
+        continue;
+      }
+      if (!any && !dated && !/\d/.test(s(q.c)) && !onlyName(nm)) continue; // заголовок или пояснение
+      const full = any || dated || /\d/.test(s(q.c));
+      out.push({ nm, k: key(nm), o: full ? s(q.o) : '', dep: full ? s(q.dep) : '', c: full ? s(q.c) : '', day: dated ? iso(r[q.dt]) : null, raw: '', row: i + r0, n: 0, ...eat, src, bare: !any });
+    }
+    return { out, bad };
   };
 
   /* файл → {kind:'report'|'record', site, rows, days, from, to, side, bad}. site — похоже на выгрузку с корпоративного сайта */
@@ -117,13 +163,39 @@
     }
     const cnt = {};
     rows.forEach((p) => p.day && (cnt[p.day] = (cnt[p.day] || 0) + 1));
-    /* другие листы нашего файла («Take Away», «Ошибка выгрузки»): только чтобы объяснить лишнее в выгрузке */
-    const side = new Map();
+    const side = new Map(),
+      more = [];
     for (const n of wb.SheetNames)
-      if (n !== main && wb.Sheets[n]['!ref'])
-        for (const r of sheet(n)) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);
-    return { kind: 'report', name, site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, bad };
+      if (n !== main && wb.Sheets[n]['!ref']) {
+        const a = sheet(n),
+          x = sideRows(a, n, XLSX.utils.decode_range(wb.Sheets[n]['!ref']).s.r + 1);
+        more.push(...x.out);
+        bad.push(...x.bad);
+        for (const r of a) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);
+      }
+    return { kind: 'report', name, site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad };
   };
+
+  /* люди с остальных листов, которых нет на первом. Повторы между листами складываются в одну запись: пустой приём берётся со следующего листа */
+  const extraRows = (main, more, day) => {
+    const on = new Set(main.map((p) => p.k)),
+      m = new Map();
+    for (const p of more) {
+      if (on.has(p.k)) continue;
+      const e = m.get(p.k);
+      if (!e) m.set(p.k, { ...p, day });
+      else {
+        ['o', 'dep', 'c', 'b', 'l', 'd'].forEach((f) => (e[f] = e[f] || p[f]));
+        e.bare = e.bare && p.bare;
+      }
+    }
+    return [...m.values()];
+  };
+  const sideNotes = (L, more, day) =>
+    L.flatMap((p) => [
+      ...(p.bare ? [{ row: p.row, nm: p.nm, why: `лист «${p.src}»: нет ни одного времени приёма` }] : []),
+      ...more.filter((q) => q.k === p.k && q.day && q.day !== day).map((q) => ({ row: q.row, nm: q.nm, why: `лист «${q.src}»: дата ${dmy(q.day)}, а файл за ${dmy(day)}` })),
+    ]);
 
   /* наш файл → список дней, обычно из одного. Строка с другой или нечитаемой датой остаётся в дне файла, но о ней говорим */
   const ours = (f) => {
@@ -133,9 +205,10 @@
       dated = Object.values(f.cnt).reduce((a, b) => a + b, 0);
     if (!day) return [];
     /* в одном файле несколько дней: раскладываем по датам строк */
-    if (top && top[1] / dated < 0.8) return f.days.map((d) => ({ ...f, day: d, notes: [], rows: f.rows.filter((p) => p.day === d), bad: d === f.days[0] ? [...f.bad, ...f.rows.filter((p) => !p.day).map((p) => ({ row: p.row, nm: p.nm, why: 'нет даты, а в файле несколько дней: строка не участвует' }))] : [] }));
+    if (top && top[1] / dated < 0.8) return f.days.map((d) => ({ ...f, day: d, notes: [], rows: ((L) => [...L, ...extraRows(L, (f.more || []).filter((p) => p.day === d), d)])(f.rows.filter((p) => p.day === d)), bad: d === f.days[0] ? [...f.bad, ...f.rows.filter((p) => !p.day).map((p) => ({ row: p.row, nm: p.nm, why: 'нет даты, а в файле несколько дней: строка не участвует' }))] : [] }));
     const notes = f.rows.filter((p) => p.day !== day).map((p) => ({ row: p.row, nm: p.nm, why: p.raw ? `дата «${p.raw}» не читается` : p.day ? `дата ${dmy(p.day)}, а файл за ${dmy(day)}` : 'нет даты' }));
-    return [{ ...f, day, notes, rows: f.rows.map((p) => ({ ...p, day })) }];
+    const add = extraRows(f.rows, f.more || [], day);
+    return [{ ...f, day, notes: [...notes, ...sideNotes(add, f.more || [], day)], rows: [...f.rows.map((p) => ({ ...p, day })), ...add] }];
   };
 
   const group = (L) => {

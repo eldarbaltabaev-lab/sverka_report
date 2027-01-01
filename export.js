@@ -44,7 +44,7 @@ window.Export = (() => {
   /* таблица людей за день; столбцы B–M стоят так же, как в ручной сверке */
   const HD = ['№', 'ФИО', 'Компания', 'Департамент', 'Кост-код', 'Дата', 'Приёмов', 'Завтрак', '', 'Обед', '', 'Ужин', ''];
   const table = (ws, r, L, x, like) => {
-    head(ws, r, like ? [...HD, 'Подсказка'] : HD);
+    head(ws, r, like ? [...HD, 'Примечание'] : HD);
     [8, 10, 12].forEach((c) => ws.mergeCells(r, c, r, c + 1));
     L.forEach((p, i) => {
       const q = ++r,
@@ -62,7 +62,7 @@ window.Export = (() => {
         c(8 + j * 2, p[m] || null, { al: 'center' });
         c(9 + j * 2, p[m] ? 1 : 0, { al: 'center', color: p[m] ? C.ink : C.mu });
       });
-      if (like) c(14, p.like ? `В выгрузке в то же время есть «${p.like}»` : null, { color: C.bad });
+      if (like) c(14, [p.src && `С листа «${p.src}»`, p.like && `В выгрузке в то же время есть «${p.like}»`].filter(Boolean).join('. ') || null, { color: p.like ? C.bad : C.mu });
       ws.getRow(q).height = 19;
     });
     r++;
@@ -160,7 +160,7 @@ window.Export = (() => {
     total(++r, 'Всего', from, { F: rec, G: eat('b'), H: eat('l'), I: eat('d'), J: cmp.reduce((a, x) => a + x.extra.length, 0) });
     /* по дням */
     for (const x of cmp) {
-      const like = x.lost.some((p) => p.like),
+      const like = x.lost.some((p) => p.like || p.src),
         wd = sheet(wb, tab(x.d), [6, 30, 40, 44, 22, 13, 11, 11, 4, 11, 4, 11, 4, ...(like ? [46] : [])], { tab: x.lost.length ? C.bad : C.dark });
       title(wd, 1, 13, x.lost.length ? `${long(x.d)}: в выгрузке нет ${x.lost.length % 10 === 1 && x.lost.length % 100 !== 11 ? x.lost.length + ' человека' : x.lost.length + ' человек'}` : `${long(x.d)}: все люди на месте`, x.lost.length ? C.bad : C.dark);
       let q = 2;

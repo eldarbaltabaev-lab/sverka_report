@@ -228,6 +228,8 @@
     h.push(...S.log.map(([c, t]) => `<div class="note ${c}">${esc(t)}</div>`));
     const bad = [...Object.values(S.own), ...S.site].flatMap((f) => [...(f.notes || []), ...f.bad].map((x) => `<b>${esc(f.name)}, строка ${x.row}</b>${x.nm ? ': ' + esc(x.nm) : ''}, ${esc(x.why)}`));
     if (bad.length) h.push(`<div class="note"><b>Строки с неточностями: ${bad.length}.</b> Люди с неверной датой всё равно учтены в дне своего файла.${ul(bad)}</div>`);
+    const add = Object.keys(S.own).sort().flatMap((d) => S.own[d].rows.filter((p) => p.src).map((p) => `${short(d)}: ${esc(p.nm)}, ${esc(p.o)}, лист «${esc(p.src)}»`));
+    if (add.length) h.push(`<div class="note inf more"><details><summary>С других листов добавлено: ${add.length}. На первом листе этих людей нет, поэтому они тоже ищутся в выгрузке</summary><ul>${add.map((x) => `<li>${x}</li>`).join('')}</ul></details></div>`);
     if (R) {
       if (R.noDate.length) h.push(`<div class="note bad"><b>В выгрузке нет даты у строк: ${R.noDate.length}.</b> Эти люди не участвуют в сравнении.${ul(R.noDate.map((p) => `строка ${p.row}: ${esc(p.nm)}`))}</div>`);
       const w = R.days.filter((x) => x.whole),
@@ -242,7 +244,7 @@
   /* ── результат ── */
   const cell = (v) => `<td class="t">${v ? esc(v) : '<span class="no-t">—</span>'}</td>`,
     meals = (p) => MEALS.filter(([m]) => p[m]).length;
-  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это он.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
+  const rows = (L, like) => L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.nm)}</b>${p.src ? `<small>с листа «${esc(p.src)}»</small>` : ''}${like && p.like ? `<small class="like">В выгрузке в те же секунды есть «${esc(p.like)}». Возможно, это он.</small>` : ''}</td><td>${esc(p.o)}</td><td>${esc(p.dep)}</td><td class="t">${esc(p.c)}</td>${cell(p.b)}${cell(p.l)}${cell(p.d)}<td class="n">${meals(p)}</td></tr>`).join('');
   const HEAD = '<tr><th class="n">№</th><th>ФИО</th><th>Компания</th><th>Департамент</th><th>Кост-код</th><th>Завтрак</th><th>Обед</th><th>Ужин</th><th class="n">Приёмов</th></tr>';
   const hit = (p) => !S.q || key(p.nm + ' ' + p.o + ' ' + p.c).includes(key(S.q));
   function dayBox(x) {

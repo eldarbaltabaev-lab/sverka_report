@@ -358,7 +358,9 @@
         again = new Map();
       (o.more || []).filter((q) => !q.day || q.day === o.day).forEach((q) => MEALS.forEach(([m]) => q[m] && !off.includes(m) && all.add(`${q.k}|${m}|${q[m]}`)));
       all.forEach((x) => !used.has(x) && again.set(x.split('|')[0], (again.get(x.split('|')[0]) || 0) + 1));
-      return { ...o, off, rows, rep: again };
+      /* held — у кого приём этого дня записан на другом листе, даже если такой приём мы не сравниваем */
+      const held = new Set((o.more || []).filter((q) => (!q.day || q.day === o.day) && anyMeal(q)).map((q) => q.k));
+      return { ...o, off, rows, rep: again, held };
     });
   const split = (f) => {
     const top = Object.entries(f.cnt).sort((a, b) => b[1] - a[1])[0],
@@ -447,6 +449,9 @@
         on = MEALS.map(([m]) => m).filter((m) => !off.includes(m)),
         /* в выгрузке у человека только приёмы, которых в нашем отчёте нет: за этот день он не считается */
         hush = new Set([...B].filter(([k, L]) => !A.has(k) && L.some((p) => off.some((m) => p[m])) && !L.some((p) => on.some((m) => p[m]))).map(([k]) => k)),
+        /* и наоборот: столбцы приёмов в нашем отчёте удалены, и у человека не осталось ни одного приёма ни на одном листе. Пропавшим его не считаем */
+        mute = off.length ? [...A].filter(([k, L]) => !B.has(k) && !f.held?.has(k) && L.every((p) => !p.src && !on.some((m) => p[m]))).map(([k, L]) => ({ k, nm: L[0].nm })) : [],
+        quiet = new Set(mute.map((p) => p.k)),
         sign = (p) => on.map((m) => p[m]).join('|'),
         alone = [...B.keys()].filter((k) => !A.has(k) && !hush.has(k)),
         free = new Map();
@@ -469,6 +474,7 @@
         part = [],
         twin = [];
       for (const [k, L] of A) {
+        if (quiet.has(k)) continue;
         const M = B.get(k) || B.get(pair.get(k));
         if (pair.has(k)) twin.push({ ...L[0], as: M[0].nm });
         if (!M) {
@@ -498,7 +504,7 @@
           }),
         }),
         ctl = f.was == null ? { no: 'total' } : blind ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, like: s(lost.filter((p) => p.like)).n, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice, ...(f.was - now - seen - twice < 0 ? why() : {}) };
-      out.push({ d, ctl, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
+      out.push({ d, ctl, off, mute, a: A.size - mute.length, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();
     /* по людям: кто пропадает и в какие дни */
@@ -516,7 +522,7 @@
     }));
     /* ate — дни, когда человек есть в нашем отчёте, of — сколько их, run — сколько дней подряд пропадал */
     const eaten = new Map();
-    out.forEach((x) => x.lost && new Set(days[x.d].rows.map((p) => p.k)).forEach((k) => (eaten.get(k) || eaten.set(k, []).get(k)).push(x.d)));
+    out.forEach((x) => x.lost && new Set(days[x.d].rows.map((p) => p.k)).forEach((k) => !x.mute.some((p) => p.k === k) && (eaten.get(k) || eaten.set(k, []).get(k)).push(x.d)));
     for (const e of P.values()) {
       e.ate = eaten.get(e.k);
       e.of = e.ate.length;

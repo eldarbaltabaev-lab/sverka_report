@@ -374,6 +374,25 @@ for (const noDate of [false, true]) {
   const z = read(7, ...a, day, 1, null, '11:40:00', null, null, '18:21:29');
   t('время, которое не отнести к приёму, названо', z.bad.some((x) => /ошибка выгрузки.*18:21:29 не отнесено/.test(x.why)), z.bad);
 }
+/* столбцы удалены в нашем отчёте: человек, у которого не осталось ни одного приёма, пропавшим не считается */
+{
+  const P = (nm, b, l, d) => [nm, 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', b, l, d],
+    L = [...F.PEOPLE, P('Zlata Zaglushkina', '', '12:10:00', '18:10:00'), P('Mira Zaglushkina', '06:10:00', '', '18:20:00')],
+    cut = (f) => F.cut(F.cut(f, /lunch/i), /dinner/i),
+    nms = (X) => X.map((p) => p.nm).join(),
+    exp = [site(F.site([[5, F.PEOPLE]]))],
+    only = { bare: [['Zlata Zaglushkina', 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', '05.12.2026', 1, null, 0, '12:10:00', 1]] };
+  let R = C.compare({ '2026-12-05': own(cut(F.own(5, L))) }, exp),
+    r = R.days[0];
+  t('обед и ужин удалены: у кого был только обед, не пропал, у кого был завтрак — пропал', nms(r.lost) === 'Mira Zaglushkina' && nms(r.mute) === 'Zlata Zaglushkina' && r.sum.n === 1 && R.people.length === 1 && r.a === L.length - 1, r);
+  r = C.compare({ '2026-12-05': own(F.own(5, L)) }, exp).days[0];
+  t('столбцы на месте: пропали оба', nms(r.lost) === 'Zlata Zaglushkina,Mira Zaglushkina' && !r.mute.length, r);
+  r = C.compare({ '2026-12-05': own(cut(F.own(5, L, { side: only }))) }, exp).days[0];
+  t('обед удалён, но записан на другом листе: человек пропал', nms(r.lost) === 'Zlata Zaglushkina,Mira Zaglushkina' && !r.mute.length, r);
+  R = C.compare({ '2026-12-05': own(cut(F.own(5, L))), '2026-12-06': own(F.own(6, L)) }, [site(F.site([[5, F.PEOPLE], [6, F.PEOPLE]]))]);
+  const z = R.people.find((p) => p.nm === 'Zlata Zaglushkina');
+  t('тот же человек в другой день считается как обычно', z.days.join() === '2026-12-06' && z.of === 1, z);
+}
 /* у нас две фамилии, в выгрузке одна (или наоборот), время до секунды то же: один человек */
 {
   const P = (nm, b, l, d) => [nm, 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', b, l, d],

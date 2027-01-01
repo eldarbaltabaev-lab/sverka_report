@@ -360,6 +360,22 @@ const t = (n, c, x) => {
       ns.eachRow((x) => flat.push(x.values.map((v) => v?.result ?? v?.text ?? v).join('|')));
       t('Туран, Excel: лист дня со столбцом «Ночной обед» и суммой', nd.getCell('N2').value === 'Ночной обед' && nd.getCell('N3').value === '00:40:10' && nd.getCell('O3').value === 1 && nd.getCell('O4').value.formula === 'SUM(O3:O3)', nd.getRow(2).values);
       t('Туран, Excel: в «Сводной» ночные обеды в общей сумме, по компаниям и по дням', flat.some((x) => /Ночных обедов\|.*\|1$/.test(x)) && flat.some((x) => /TOO OBRAZEC\|TOO OBRAZEC\|1\|1\|0\|0\|0\|1\|1$/.test(x)) && flat.some((x) => /05\.12\.2026\|.*\|4\|3\|1\|0\|0\|0\|1\|0$/.test(x)), flat);
+      /* в нашем отчёте удалён обед: у кого был только обед, пропавшим не считается, об этом сказано */
+      await p.click('[data-clear="own"]');
+      await p.click('[data-clear="site"]');
+      await p.setInputFiles('#f-own', [F.cut(F.own(4, [...F.PEOPLE, ['Zlata Zaglushkina', 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', '', '12:10:00', '']]), /lunch/i)]);
+      await wait(p);
+      await p.setInputFiles('#f-site', [F.site([[4, F.PEOPLE.slice(1)]])]);
+      await p.waitForSelector('.sum');
+      await p.waitForTimeout(900);
+      const mu = [await txt(p, '#notes'), await txt(p, '#body')];
+      t('приёмы только в удалённом столбце: человека нет в пропавших, он назван в замечании', /пропавшим он не считается: 04\.12: Zlata Zaglushkina\./.test(mu[0]) && /Aidar Testov/.test(mu[1]) && !/Zlata/.test(mu[1]), mu);
+      const [dM] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
+        wM = new EJ.Workbook();
+      await dM.saveAs(f);
+      await wM.xlsx.load(fs.readFileSync(f));
+      fs.unlinkSync(f);
+      t('и в Excel сказано', /обед: нет в нашем отчёте, не сравнивается\. Без приёмов в отчёте, пропавшими не считаются: Zlata Zaglushkina/.test(String(wM.getWorksheet('04.12').getCell('A1').value)), wM.getWorksheet('04.12').getCell('A1').value);
       t('и в Excel так же', all3.some((x) => /Ivan Primerov.*В выгрузке в Out of time: 15:45:00/.test(x)) && !all3.some((x) => /Aidar Testov/.test(x)), all3);
       await p.click('#theme');
       await p.reload();

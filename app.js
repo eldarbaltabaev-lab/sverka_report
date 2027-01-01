@@ -265,7 +265,8 @@
       if (miss.length) h.push(`<div class="note miss"><b>Контроль не сходится, эти дни стоит проверить:</b>${ul(miss.map((x) => `${short(x.d)}: ${Export.ctlText(x)}. ${esc(Export.ctlWhy(x.ctl))}`), 31)}</div>`);
       /* почему приём не сравнивается: столбца нет совсем или он есть, но времени в нём нет ни у кого */
       const offs = MEALS.flatMap(([m]) => [false, true].map((col) => [m, col, R.days.filter((x) => x.off?.includes(m) && S.own[x.d].has.includes(m) === col).map((x) => x.d)])).filter(([, , D]) => D.length);
-      if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что их нет на первом листе нашего отчёта: ${offs.map(([m, col, D]) => `${Core.NAMES[m]} ${Export.runs(D)} (${col ? 'столбец есть, но времени в нём нет' : 'столбца нет'})`).join('; ')}.</div>`);
+      const quiet = R.days.filter((x) => x.mute?.length);
+      if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что их нет на первом листе нашего отчёта: ${offs.map(([m, col, D]) => `${Core.NAMES[m]} ${Export.runs(D)} (${col ? 'столбец есть, но времени в нём нет' : 'столбца нет'})`).join('; ')}.${quiet.length ? ` Если у человека в нашем отчёте за такой день не осталось ни одного приёма, пропавшим он не считается: ${quiet.map((x) => `${short(x.d)}: ${esc(Export.few(x.mute.map((p) => p.nm)))}`).join('; ')}.` : ''}</div>`);
       if (R.noFile.length) h.push(`<div class="note">Нет нашего отчёта за дни, которые есть в выгрузке: ${R.noFile.map(short).join(', ')}. Эти дни не проверены.</div>`);
     }
     $('#notes').innerHTML = h.join('');

@@ -86,6 +86,39 @@ t('наш файл за несколько дней раскладывается
 const bt = C.batch([{ name: 'a', days: ['1', '2'] }, { name: 'b', days: ['2'] }, { name: 'c', days: ['3'] }]);
 t('пачка: спорный день не принят, остальные приняты', bt.no.length === 1 && bt.no[0].day === '2' && bt.no[0].files.length === 2 && bt.ok.map((z) => z.f.name + z.days).join() === 'a1,c3', bt);
 t('период выгрузки: все дни от From до to', C.cover({ from: '2026-12-30', to: '2027-01-02', days: ['2026-12-31'] }).join() === '2026-12-30,2026-12-31,2027-01-01,2027-01-02');
+/* под списком на другом листе пишут сумму приёмов по-разному: это не человек */
+{
+  const L = ['Timur Listov', 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '05.12.2026', 1, '06:07:08', 1, null, 0, null, 0],
+    H = ['ФИО', 'КОМПАНИЯ', 'ДЕПАРТАМЕНТ', 'КОСТ-КОД', 'ДАТА', null, 'ЗАВТРАК', null, 'ОБЕД', null, 'УЖИН', null],
+    o = null,
+    V = [
+      [o, o, o, o, o, 18],
+      [o, o, o, o, o, 1],
+      [o, o, o, o, o, 3, o, 1, o, 1, o, 1],
+      [o, o, o, o, o, o, 18],
+      ['18'],
+      ['Total', o, o, o, o, 1, o, 1],
+      [o, o, o, o, 'total', 18],
+      [o, o, o, o, 'TOTAL', 1, o, 1],
+      ['Total: 18'],
+      ['Total meals', o, o, o, o, 1, o, 1],
+      ['Итого приёмов пищи', o, o, o, o, 5, o, 1, o, 1],
+      ['Общее количество', o, o, o, o, 5, o, 1],
+      ['TOO LISTOK PLUS', o, o, o, 'total', 5, o, 1],
+      [o, o, o, o, o, o, new Date(Date.UTC(1900, 0, 17))],
+      [o, o, o, o, o, o, o, o, o, o, o, 1, 'Всего', 1],
+      [o, o, o, o, '05.12.2026', 18],
+    ],
+    wrong = [];
+  for (const h of [[], [H]])
+    for (const v of V) {
+      const z = own(F.own(5, [a, b], { side: { 'Ошибка выгрузки': [...h, L, v], 'Take Away': [L, o ?? [], v] } }));
+      if (z.rows.filter((p) => p.src).map((p) => p.nm).join() !== 'Timur Listov' || z.bad.length || z.notes.length) wrong.push([h.length, v, z.rows.slice(2).map((p) => p.nm), z.bad, z.notes]);
+    }
+  t('сумма приёмов под списком: не человек и не предупреждение, ' + V.length * 2 + ' видов записи', !wrong.length, wrong);
+  const z = own(F.own(5, [a, b], { side: { Лист1: [L, [o, 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '05.12.2026', 1, '06:30:00', 1], ['Obshchiy Totalov', 'TOO LISTOK', 'SECURITY', '03-1-02-00009-25', '05.12.2026', 1, '06:31:00', 1, 'total', 1]] } }));
+  t('а человек без имени по-прежнему назван, и «total» в его строке не мешает', z.bad.length === 1 && /нет имени/.test(z.bad[0].why) && z.rows.some((p) => p.nm === 'Obshchiy Totalov'), [z.bad, z.rows.slice(2)]);
+}
 t('Record узнан и не считается', C.read(F.record().buffer, 'Record').kind === 'record');
 let e = '';
 try {

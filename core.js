@@ -48,6 +48,18 @@
     return /\d/.test(String(v)) && v !== 0 ? String(v).trim() : '';
   };
 
+  /* строка итога под списком: «Total», «Итого: 18», «Общее количество» рядом с числом или просто числа без единого слова.
+     Это сумма приёмов, а не человек. Строка с кост-кодом или настоящим временем итогом не считается */
+  const TOTAL = /^\s*((sub|grand)[\s-]*)?(total|итог\p{L}*|всего|сумма|общ(ий|ее|ая|ие|его)(?=\s|[:=.]|\d|$))(\s*[:=\-–]?\s*(nb|meals?|number|people|при[её]м\p{L}*|пищи|питани\p{L}*|количеств\p{L}*|кол-?во|сумма|человек|людей|итог\p{L}*|за|день|все\p{L}*))*\s*[:=.\-–]*\s*[\d\s]*$/iu,
+    isNum = (v) => (typeof v === 'number' && (v === 0 || v >= 1) && v < 1e4) || (typeof v === 'string' && /^\s*\d{1,4}\s*$/.test(v)) || (v instanceof Date && v.getFullYear() >= 1900 && v.getFullYear() < 1928), // число, показанное как время, Excel отдаёт датой начала 1900-х
+    isClock = (v) => (v instanceof Date && v.getFullYear() === 1899) || (typeof v === 'number' && v > 0 && v < 1) || (typeof v === 'string' && /^\s*\d{1,2}:\d{2}/.test(v)),
+    isCost = (v) => (typeof v === 'string' && /^\s*(\d+-\d+-\d+|\d{5,7}\s*$)/.test(v)) || (Number.isInteger(v) && v >= 1e5 && v < 1e7),
+    isTotal = (r) => {
+      const L = r.filter(has);
+      if (L.some(isClock) || L.some(isCost)) return false;
+      return L.some((v) => typeof v === 'string' && TOTAL.test(v)) || (L.some(isNum) && L.every((v) => isNum(v) || !!iso(v)));
+    };
+
   /* где в листе таблица: строка с Full Name и Cost Code */
   const head = (A) => {
     const h = A.findIndex((r) => r.some((c) => /cost ?code|кост.?код/i.test(c ?? '')) && r.some((c) => /breakfast|завтрак/i.test(c ?? '')));
@@ -67,17 +79,21 @@
       return /^\d{1,2}:\d{2}/.test(t) ? t : '';
     },
     isDay = (v) => (v instanceof Date && v.getFullYear() > 2000) || (typeof v === 'number' && Number.isInteger(v) && v > 40000 && v < 60000) || (typeof v === 'string' && /^\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\s*$/.test(v) && !!iso(v)); // кост-код вида 03-1-02-00001-25 — не дата
-  const sideRows = (A, src, r0) => {
+  /* firms — компании с первого листа: если имя в строке забыли, компания не должна сойти за человека */
+  const sideRows = (A, src, r0, firms) => {
     const X = head(A),
       out = [],
       bad = [],
+      firm = (v) => firms.has(key(v)) || /^\s*(too|тоо|ao|ао|ип|llp)[\s"«]/i.test(v),
+      man = (v) => isName(v) && !firm(v),
       bit = (v) => v === 0 || v === 1 || v === '0' || v === '1';
     for (let i = X && X.nm >= 0 ? X.h + 1 : 0; i < A.length; i++) {
       const r = A[i];
+      if (isTotal(r)) continue;
       let q;
       if (X && X.nm >= 0) q = { nm: X.nm, o: X.o, dep: X.dep, c: X.c, dt: X.dt, b: X.b, l: X.l, d: X.d, two: MEALS.some(([m]) => X[m] >= 0 && bit(r[X[m] + 1])) };
       else {
-        const a = r.findIndex(isName);
+        const a = r.findIndex(isName); // первое слово в строке, имя это или нет, решаем ниже
         let j = r.findIndex((v, n) => n > a && isDay(v));
         if (j < 0) j = a + 4;
         const at = (n) => (j - n > a ? j - n : -1),
@@ -92,7 +108,7 @@
       MEALS.forEach(([m]) => (eat[m] = q[m] < 0 ? '' : clock(r[q[m]]) || (q.two && (r[q[m] + 1] === 1 || r[q[m] + 1] === '1') ? 'да' : '')));
       const any = eat.b || eat.l || eat.d,
         dated = q.dt >= 0 && isDay(r[q.dt]);
-      if (!isName(nm)) {
+      if (!man(nm)) {
         if (any) bad.push({ row: i + r0, why: `лист «${src}»: есть приёмы пищи, но нет имени` });
         continue;
       }
@@ -140,6 +156,7 @@
         prev = null;
         continue;
       }
+      if (isTotal(r)) continue;
       const eat = {};
       MEALS.forEach(([k]) => {
         const j = X[k];
@@ -168,7 +185,7 @@
     for (const n of wb.SheetNames)
       if (n !== main && wb.Sheets[n]['!ref']) {
         const a = sheet(n),
-          x = sideRows(a, n, XLSX.utils.decode_range(wb.Sheets[n]['!ref']).s.r + 1);
+          x = sideRows(a, n, XLSX.utils.decode_range(wb.Sheets[n]['!ref']).s.r + 1, new Set(rows.map((p) => key(p.o))));
         more.push(...x.out);
         bad.push(...x.bad);
         for (const r of a) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);

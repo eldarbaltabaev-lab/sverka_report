@@ -330,6 +330,50 @@ for (const noDate of [false, true]) {
   const o = own({ ...B, buffer: Buffer.from(wb.write(w, { type: 'array', bookType: 'xlsx' })) }).rows.find((p) => p.nm === 'Ii Jj');
   t('лист без шапки: ночной обед и ужин на своих местах', o?.nl === '00:50:00' && o.d === '18:05:00' && !o.b && !o.l, o);
 }
+/* контроль: найдено больше, чем исчезло. Сайт говорит, почему и кто */
+{
+  const P = (nm, b, l, d) => [nm, 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', b, l, d],
+    full = F.PEOPLE.reduce((n, p) => n + p.slice(4, 7).filter(Boolean).length, 0),
+    go = (A, B, o) => C.compare({ '2026-12-05': own(F.own(5, A, { total: full, ...o })) }, [site(F.site([[5, B]]))]).days[0],
+    a = F.PEOPLE[0];
+  let c = go(F.PEOPLE, F.PEOPLE, { side: { 'take away': [[...P('Zlata Zaglushkina').slice(0, 4), '05.12.2026', 1, '12:30:00', 1]] } }).ctl;
+  t('человека дописали вручную на другой лист: назван он и лист', c.diff === -1 && c.hand === 1 && c.who.length === 1 && c.who[0].nm === 'Zlata Zaglushkina' && c.who[0].src === 'take away' && !c.fresh.length, c);
+  c = go([...F.PEOPLE, P('Zlata Zaglushkina', '06:00:00', '', '')], F.PEOPLE).ctl;
+  t('дописали на первый лист: сказано, сколько', c.diff === -1 && c.hand === 1 && !c.who.length && !c.fresh.length, c);
+  c = go(F.PEOPLE, [...F.PEOPLE.slice(1), P('Zlata Zaglushkina', '06:00:00', '', '')]).ctl;
+  t('в выгрузке появился новый человек: назван', c.diff === -1 && !c.hand && c.fresh.length === 1 && c.fresh[0].nm === 'Zlata Zaglushkina' && c.fresh[0].m === 'b' && c.fresh[0].t === '06:00:00', c);
+  c = go(F.PEOPLE.slice(0, -1).concat([F.PEOPLE.at(-1).map((v, i) => (i === 5 ? '' : v))]), F.PEOPLE, { total: full - 1 }).ctl;
+  t('у того же человека появился ещё приём: назван приём', c.diff === -1 && !c.hand && c.fresh.length === 1 && c.fresh[0].m === 'l', c);
+  c = go(F.PEOPLE, F.PEOPLE).ctl;
+  t('всё сходится: причин не пишем', c.diff === 0 && !('hand' in c) && !('fresh' in c), c);
+  /* повтор записан у нас на другом листе: новым его не называем */
+  c = go(F.PEOPLE, [...F.PEOPLE, P(a[0], '06:09:09', '', ''), P('Zlata Zaglushkina', '06:00:00', '', '')], { total: full + 1, side: { 'Ошибка выгрузки': [[...a.slice(0, 4), '05.12.2026', 1, '06:09:09', 1]] } }).ctl;
+  t('повтор с другого листа новым приёмом не назван', c.diff === -1 && !c.hand && c.fresh.map((p) => p.nm).join() === 'Zlata Zaglushkina', c);
+}
+/* лист без шапки: рядом со временем турникет, 1/0, примечание или пусто. Столбцов на приём один или два */
+{
+  const a = F.PEOPLE[3].slice(0, 4), // завтрака у него нет, обед 11:34:48, ужин 18:39:05
+    e = F.PEOPLE[1].slice(0, 4), // завтрак 06:10:21, обеда нет, ужин 19:40:10
+    day = '05.12.2026',
+    trip = 'Turan Canteen Tripod 1',
+    read = (...row) => own(F.own(5, F.PEOPLE, { side: { 'ошибка выгрузки': [row] } })),
+    got = (o, nm) => C.MEALS.map(([m]) => m).filter((m) => o.rows.find((p) => p.nm === nm).add?.[m]).join();
+  for (const [name, row, want] of [
+    ['обед, рядом турникет', [7, ...e, day, 1, null, null, '11:31:50', trip], 'l'],
+    ['обед, рядом пусто, столбцов два', [7, ...e, day, 1, null, null, '11:31:50'], 'l'],
+    ['обед, столбец один', [7, ...e, day, 1, null, '11:31:50'], 'l'],
+    ['обед в 11:05, рядом турникет', [7, ...e, day, 1, null, null, '11:05:00', trip], 'l'],
+    ['обед, рядом 1', [...e, day, 1, null, 0, '11:31:50', 1, null, 0], 'l'],
+  ]) t('лист без шапки: ' + name, got(read(...row), e[0]) === want, read(...row).rows.filter((p) => p.add));
+  for (const [name, row, want] of [
+    ['завтрак, рядом турникет', [7, ...a, day, 1, '06:15:49', trip], 'b'],
+    ['ужин в третьем столбце, рядом примечание: это повтор', [7, ...a, day, 1, null, null, '17:00:54', 'примечание'], ''],
+  ]) t('лист без шапки: ' + name, got(read(...row), a[0]) === want, read(...row).rows.filter((p) => p.add));
+  const o = read(7, ...a, day, 1, null, null, null, null, '18:21:29', trip);
+  t('лист без шапки: второй ужин, рядом турникет — это повтор', got(o, a[0]) === '' && o.rep.get(C.key(a[0])) === 1 && !o.bad.length, [...o.rep]);
+  const z = read(7, ...a, day, 1, null, '11:40:00', null, null, '18:21:29');
+  t('время, которое не отнести к приёму, названо', z.bad.some((x) => /ошибка выгрузки.*18:21:29 не отнесено/.test(x.why)), z.bad);
+}
 /* у нас две фамилии, в выгрузке одна (или наоборот), время до секунды то же: один человек */
 {
   const P = (nm, b, l, d) => [nm, 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', b, l, d],

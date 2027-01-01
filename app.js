@@ -262,7 +262,7 @@
       if (odd.length) h.push(`<div class="note odd"><details open><summary>В нашем отчёте есть столбцы со временем, которых сайт не знает. Они не учтены</summary>${ul(odd.map((o) => `${short(o.day)}: ${o.odd.map((c) => `столбец ${esc(c.col)}, времён ${c.n}`).join('; ')}`), 31)}</details></div>`);
       if (R.twins.length) h.push(`<div class="note inf twins"><details><summary>Имя записано по-разному: ${people(R.twins.length)}. Время совпало до секунды, поэтому в пропавших их нет</summary>${ul(R.twins.map((p) => `у нас ${esc(p.nm)}, в выгрузке ${esc(p.as)}: ${Export.runs(p.days)}`), 60)}</details></div>`);
       const miss = R.days.filter((x) => x.ctl?.diff);
-      if (miss.length) h.push(`<div class="note miss"><b>Контроль не сходится, эти дни стоит проверить:</b>${ul(miss.map((x) => `${short(x.d)}: ${Export.ctlText(x)}. ${Export.ctlWhy(x.ctl)}`), 31)}</div>`);
+      if (miss.length) h.push(`<div class="note miss"><b>Контроль не сходится, эти дни стоит проверить:</b>${ul(miss.map((x) => `${short(x.d)}: ${Export.ctlText(x)}. ${esc(Export.ctlWhy(x.ctl))}`), 31)}</div>`);
       /* почему приём не сравнивается: столбца нет совсем или он есть, но времени в нём нет ни у кого */
       const offs = MEALS.flatMap(([m]) => [false, true].map((col) => [m, col, R.days.filter((x) => x.off?.includes(m) && S.own[x.d].has.includes(m) === col).map((x) => x.d)])).filter(([, , D]) => D.length);
       if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что их нет на первом листе нашего отчёта: ${offs.map(([m, col, D]) => `${Core.NAMES[m]} ${Export.runs(D)} (${col ? 'столбец есть, но времени в нём нет' : 'столбца нет'})`).join('; ')}.</div>`);

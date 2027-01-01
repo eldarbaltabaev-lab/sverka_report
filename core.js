@@ -167,9 +167,16 @@
         let j = r.findIndex((v, n) => n > a && isDay(v));
         if (j < 0) j = a + 4;
         const at = (n) => (j - n > a ? j - n : -1),
-          two = bit(r[j + 3]) || bit(r[j + 5]),
+          full = (v) => v != null && String(v).trim() !== '',
+          /* T — ячейки со временем после даты. Приём занимает один столбец или два: рядом бывает 1/0 или турникет («Turan Canteen Tripod 1»).
+             Берём ту раскладку, при которой время подходит своему приёму. Если время не решает, смотрим, есть ли что-то рядом с ним */
+          T = r.flatMap((v, n) => (n >= j + 2 && n < j + 2 + seq.length * 2 && !bit(v) && clock(v) ? [n] : [])),
+          fits = (k) => T.filter((n) => mealAt(clock(r[n])) === seq[(n - j - 2) / k]).length,
+          two = bit(r[j + 3]) || bit(r[j + 5]) || (!T.some((n) => (n - j) % 2) && (fits(2) > fits(1) || (fits(2) === fits(1) && T.some((n) => n > j + 2 && full(r[n + 1]))))),
           k = two ? 2 : 1;
         q = { nm: a, c: at(1), dep: at(2), o: at(3), dt: j, ...Object.fromEntries(MEALS.map(([m]) => [m, seq.includes(m) ? j + 2 + seq.indexOf(m) * k : -1])), two };
+        /* время есть, а к какому приёму оно относится, непонятно: говорим об этом, молча не пропускаем */
+        T.filter((n) => !seq.some((m) => q[m] === n)).forEach((n) => bad.push({ row: i + r0, why: `лист «${src}»: время ${clock(r[n])} не отнесено ни к одному приёму` }));
       }
       const s = (n) => (n < 0 ? '' : String(r[n] ?? '').trim()),
         nm = s(q.nm),
@@ -477,7 +484,20 @@
       const now = E.filter((p) => p.day === d).reduce((n, p) => n + p.cnt, 0),
         twice = [...new Set(lost.map((p) => p.k))].reduce((n, k) => n + (f.rep?.get(k) || 0), 0),
         seen = s(lost).n + s(part).n,
-        ctl = f.was == null ? { no: 'total' } : blind ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, like: s(lost.filter((p) => p.like)).n, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice };
+        /* почему найдено больше, чем исчезло. hand — на сколько приёмов наш отчёт со всеми листами больше своего «Total»: их дописали вручную,
+           who — пропавшие с других листов, дописанные скорее всего среди них. fresh — приёмы выгрузки, которых у нас нет: появились позже */
+        mine = f.rows.reduce((n, p) => n + (p.src ? MEALS.filter(([m]) => p[m]).length : p.cnt + Object.keys(p.add || {}).length), 0) + [...(f.rep?.values() || [])].reduce((a, n) => a + n, 0),
+        back = new Map([...pair].map(([a, b]) => [b, a])),
+        why = () => ({
+          hand: Math.max(0, mine - f.was),
+          who: [...lost.filter((p) => p.src).map((p) => ({ nm: p.nm, src: p.src })), ...part.flatMap((p) => on.filter((m) => p[m] && p.add?.[m]).slice(0, 1).map((m) => ({ nm: p.nm, src: p.add[m] })))],
+          fresh: [...B].filter(([k]) => !hush.has(k)).flatMap(([k, L]) => {
+            const a = A.has(k) ? k : back.get(k),
+              X = on.flatMap((m) => L.filter((p) => p[m]).slice((A.get(a) || []).filter((p) => p[m]).length).map((p) => ({ nm: p.nm, m, t: p[m] })));
+            return X.slice(f.rep?.get(a) || 0); // повтор, записанный у нас на другом листе, новым не считаем
+          }),
+        }),
+        ctl = f.was == null ? { no: 'total' } : blind ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, like: s(lost.filter((p) => p.like)).n, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice, ...(f.was - now - seen - twice < 0 ? why() : {}) };
       out.push({ d, ctl, off, a: A.size, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();

@@ -81,16 +81,19 @@
     const s = typeof v === 'string' ? v : time(v); // в ячейке бывает несколько времён сразу
     return [...s.matchAll(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]m)?/gi)].map(([, h, m, c, ap]) => `${p2(ap ? (+h % 12) + (/p/i.test(ap) ? 12 : 0) : +h)}:${m}:${c || '00'}`);
   };
-  /* eat — приёмы из своих столбцов, дополняем на месте. early — что взято из «Out of time», stray — время, которое не попало ни в один промежуток */
+  /* eat — приёмы из своих столбцов, дополняем на месте. early — что взято из «Out of time», stray — время, которое не попало ни в один промежуток,
+     dbl — сколько раз приём записан ещё раз, хотя в своём столбце он уже есть */
   const spread = (r, X, eat) => {
     const early = {},
+      dbl = {},
       stray = [];
     for (const t of X.ot.flatMap((j) => times(r[j]))) {
       const m = mealAt(t);
       if (!m) stray.push(t);
       else if (!eat[m]) early[m] = eat[m] = t;
+      else dbl[m] = (dbl[m] || 0) + 1;
     }
-    return { early, stray };
+    return { early, stray, dbl };
   };
 
   /* ужин и ночной обед различаем по времени, а не только по столбцу: 00:40 в «Dinner» — ночной обед, 18:40 в «Night Dinner» — ужин.
@@ -224,7 +227,8 @@
     if (X.nm < 0) throw new Error('нет столбца Full Name');
     const r0 = XLSX.utils.decode_range(wb.Sheets[main]['!ref']).s.r + 1,
       rows = [],
-      bad = [];
+      bad = [],
+      grand = [];
     /* период над таблицей: From 12/1/2026 to 12/31/2026 — месяц, день, год */
     let from = null,
       to = null;
@@ -259,6 +263,7 @@
       const r = A[i],
         t = [r[Y.nm], r[Y.o]].map((x) => String(x ?? '').trim());
       if (t.some((x) => /^((sub|grand)\s*)?total$/i.test(x))) {
+        if (t.some((x) => /^grand\s*total$/i.test(x)) && Y.n >= 0) grand.push(+r[Y.n]);
         prev = null;
         continue;
       }
@@ -296,9 +301,10 @@
         bad.push(...x.bad);
         for (const r of a) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);
       }
-    /* «Total: 813» над таблицей: сколько приёмов было в выгрузке, когда из неё сделали этот отчёт */
+    /* «Total: 813» над таблицей. Его иногда правят вручную, поэтому в расчёт не берём, только сообщаем, если он не совпал с файлом.
+       grand — «Grand Total» внизу первого листа, sum — сколько приёмов прочитал сайт: должны совпасть */
     const was = A.slice(0, X.h).flat().map((c) => (typeof c === 'string' ? c.match(/total\s*:?\s*(\d[\d\s]*)$/i) : null)).find(Boolean);
-    return { kind: 'report', name, was: was ? +was[1].replace(/\s/g, '') : null, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
+    return { kind: 'report', name, grand: grand.length === 1 && grand[0] >= 0 ? grand[0] : null, sum: rows.reduce((n, p) => n + p.cnt, 0), was: was ? +was[1].replace(/\s/g, '') : null, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
   };
 
   /* люди с остальных листов, которых нет на первом. Повторы между листами складываются в одну запись: пустой приём берётся со следующего листа */
@@ -357,7 +363,10 @@
         used = new Set(rows.flatMap((p) => MEALS.map(([m]) => `${p.k}|${m}|${p[m]}`))),
         again = new Map();
       (o.more || []).filter((q) => !q.day || q.day === o.day).forEach((q) => MEALS.forEach(([m]) => q[m] && !off.includes(m) && all.add(`${q.k}|${m}|${q[m]}`)));
-      all.forEach((x) => !used.has(x) && again.set(x.split('|')[0], (again.get(x.split('|')[0]) || 0) + 1));
+      all.forEach((x) => {
+        const k = x.slice(0, x.lastIndexOf('|')); // человек и приём
+        if (!used.has(x)) again.set(k, (again.get(k) || 0) + 1);
+      });
       /* held — у кого приём этого дня записан на другом листе, даже если такой приём мы не сравниваем */
       const held = new Set((o.more || []).filter((q) => (!q.day || q.day === o.day) && anyMeal(q)).map((q) => q.k));
       return { ...o, off, rows, rep: again, held };
@@ -369,7 +378,7 @@
       dated = Object.values(f.cnt).reduce((a, b) => a + b, 0);
     if (!day) return [];
     /* в одном файле несколько дней: раскладываем по датам строк */
-    if (top && top[1] / dated < 0.8) return f.days.map((d) => ({ ...f, was: null, day: d, notes: [], rows: ((L) => [...L, ...extraRows(L, (f.more || []).filter((p) => p.day === d), d)])(f.rows.filter((p) => p.day === d)), bad: d === f.days[0] ? [...f.bad, ...f.rows.filter((p) => !p.day).map((p) => ({ row: p.row, nm: p.nm, why: 'нет даты, а в файле несколько дней: строка не участвует' }))] : [] }));
+    if (top && top[1] / dated < 0.8) return f.days.map((d) => ({ ...f, was: null, grand: null, day: d, notes: [], rows: ((L) => [...L, ...extraRows(L, (f.more || []).filter((p) => p.day === d), d)])(f.rows.filter((p) => p.day === d)), bad: d === f.days[0] ? [...f.bad, ...f.rows.filter((p) => !p.day).map((p) => ({ row: p.row, nm: p.nm, why: 'нет даты, а в файле несколько дней: строка не участвует' }))] : [] }));
     const notes = f.rows.filter((p) => p.day !== day).map((p) => ({ row: p.row, nm: p.nm, why: p.raw ? `дата «${p.raw}» не читается` : p.day ? `дата ${dmy(p.day)}, а файл за ${dmy(day)}` : 'нет даты' }));
     const add = extraRows(f.rows, f.more || [], day);
     return [{ ...f, day, notes: [...notes, ...sideNotes(add, f.more || [], day)], rows: [...f.rows.map((p) => ({ ...p, day })), ...add] }];
@@ -444,8 +453,6 @@
         Bd = [...B.values()].flat(),
         /* приёма нет ни у нас, ни в выгрузке за этот день: сравнивать нечего, об этом не говорим. Так в Permanent и Kerege с ночным обедом */
         off = [...(f.off || []).filter((m) => !B.size || Bd.some((p) => p[m])), ...(Bd.some((p) => p.nl) && !f.rows.some((p) => p.nl) ? ['nl'] : [])],
-        /* ночной обед только из «Out of time» выгрузки контролю не мешает: в «Total» нашего отчёта он тоже посчитан */
-        blind = off.some((m) => m !== 'nl' || Bd.some((p) => p.nl && !p.early?.nl)),
         on = MEALS.map(([m]) => m).filter((m) => !off.includes(m)),
         /* в выгрузке у человека только приёмы, которых в нашем отчёте нет: за этот день он не считается */
         hush = new Set([...B].filter(([k, L]) => !A.has(k) && L.some((p) => off.some((m) => p[m])) && !L.some((p) => on.some((m) => p[m]))).map(([k]) => k)),
@@ -486,24 +493,40 @@
         if (gone.length) part.push({ ...L[0], ...Object.fromEntries(MEALS.map(([m]) => [m, ''])), ...Object.fromEntries(gone.map((m) => [m, L.find((p) => p[m])[m]])), stray: [...new Set(M.flatMap((p) => p.stray || []))] });
       }
       const s = (X2) => MEALS.reduce((a, [m]) => ((a[m] = X2.filter((p) => p[m]).length), (a.n += a[m]), a), { n: 0 });
-      /* контроль: было в выгрузке при скачивании минус есть сейчас = сколько приёмов исчезло. Столько же мы должны найти */
-      const now = E.filter((p) => p.day === d).reduce((n, p) => n + p.cnt, 0),
-        twice = [...new Set(lost.map((p) => p.k))].reduce((n, k) => n + (f.rep?.get(k) || 0), 0),
+      /* контроль по фактическим записям: было в нашем файле (все листы) минус есть в выгрузке = пропало + повторы − появилось.
+         «Total» в шапке не используем. Сравниваем только те приёмы, что есть в нашем отчёте. Приём человека считаем столько раз, сколько он записан */
+      const times1 = (L, m) => L.reduce((n, p) => n + (p[m] ? 1 : 0) + (p.dbl?.[m] || 0), 0),
+        loose = (L) => L.reduce((n, p) => n + (p.stray?.length || 0), 0),
+        rep = (k, m) => f.rep?.get(`${k}|${m}`) || 0,
+        all = (L) => on.reduce((n, m) => n + times1(L, m), 0) + loose(L),
+        was = all(f.rows) + on.reduce((n, m) => n + [...A.keys()].reduce((x, k) => x + rep(k, m), 0), 0),
+        now = all(Bd),
         seen = s(lost).n + s(part).n,
-        /* почему найдено больше, чем исчезло. hand — на сколько приёмов наш отчёт со всеми листами больше своего «Total»: их дописали вручную,
-           who — пропавшие с других листов, дописанные скорее всего среди них. fresh — приёмы выгрузки, которых у нас нет: появились позже */
-        mine = f.rows.reduce((n, p) => n + (p.src ? MEALS.filter(([m]) => p[m]).length : p.cnt + Object.keys(p.add || {}).length), 0) + [...(f.rep?.values() || [])].reduce((a, n) => a + n, 0),
-        back = new Map([...pair].map(([a, b]) => [b, a])),
-        why = () => ({
-          hand: Math.max(0, mine - f.was),
-          who: [...lost.filter((p) => p.src).map((p) => ({ nm: p.nm, src: p.src })), ...part.flatMap((p) => on.filter((m) => p[m] && p.add?.[m]).slice(0, 1).map((m) => ({ nm: p.nm, src: p.add[m] })))],
-          fresh: [...B].filter(([k]) => !hush.has(k)).flatMap(([k, L]) => {
-            const a = A.has(k) ? k : back.get(k),
-              X = on.flatMap((m) => L.filter((p) => p[m]).slice((A.get(a) || []).filter((p) => p[m]).length).map((p) => ({ nm: p.nm, m, t: p[m] })));
-            return X.slice(f.rep?.get(a) || 0); // повтор, записанный у нас на другом листе, новым не считаем
-          }),
-        }),
-        ctl = f.was == null ? { no: 'total' } : blind ? { no: 'off' } : { was: f.was, now, gone: f.was - now, seen, twice, like: s(lost.filter((p) => p.like)).n, stray: E.filter((p) => p.day === d).reduce((n, p) => n + (p.stray?.length || 0), 0), diff: f.was - now - seen - twice, ...(f.was - now - seen - twice < 0 ? why() : {}) };
+        /* fresh — приёмы выгрузки, которых у нас нет. same — у нас один приём записан на имя чаще, чем в выгрузке: скорее всего, это тёзки */
+        fresh = [],
+        same = [];
+      let twice = 0;
+      const extraOf = (L, m, n, mine) => {
+        const T = L.filter((p) => p[m]).map((p) => p[m]),
+          N = T.filter((x) => !mine.some((p) => p[m] === x));
+        for (let i = 0; i < n; i++) fresh.push({ nm: L[0].nm, m, t: N[i] || T.at(-1) });
+      };
+      for (const [k, L] of A) {
+        const M = B.get(k) || B.get(pair.get(k)) || [];
+        for (const m of on) {
+          const a = times1(L, m),
+            b = times1(M, m),
+            less = a + rep(k, m) - b;
+          if (less < 0) extraOf(M, m, -less, L);
+          if (less <= 0) continue;
+          const left = less - (!M.length ? L.filter((p) => p[m]).length : a && !b ? 1 : 0),
+            again = Math.min(left, rep(k, m) + a - L.filter((p) => p[m]).length);
+          twice += again;
+          if (left > again) same.push({ nm: L[0].nm, m, a, b });
+        }
+      }
+      for (const k of alone) if (!found.has(k)) on.forEach((m) => extraOf(B.get(k), m, times1(B.get(k), m), []));
+      const ctl = { was, now, gone: was - now, seen, twice, fresh, same, stray: loose(Bd) || loose(f.rows), diff: was - now - seen - twice + fresh.length, head: f.was != null && !off.length && f.was !== was ? f.was : null };
       out.push({ d, ctl, off, mute, a: A.size - mute.length, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();

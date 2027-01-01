@@ -10,16 +10,21 @@ window.Export = (() => {
   const offText = (x) => (x.off?.length ? `${x.off.map((m) => NAMES[m]).join(', ')}: нет в нашем отчёте, не сравнивается${x.mute?.length ? `. Без приёмов в отчёте, пропавшими не считаются: ${few(x.mute.map((p) => p.nm))}` : ''}` : '');
   /* приём, дописанный с другого листа: «завтрак с листа «take away»» */
   const added = (p) => Object.entries(p.add || {}).map(([m, n]) => `${NAMES[m]} с листа «${n}»`).join(', ');
-  /* контроль дня словами. Расхождение объясняем: в какую сторону и что это значит */
-  const ctlText = (x) => {
-    const c = x.ctl;
-    if (c.no) return c.no === 'total' ? 'не проверить: в шапке нашего отчёта нет «Total»' : `не проверить: в нашем отчёте нет приёма (${x.off.map((m) => NAMES[m]).join(', ')})`;
-    const t = `было ${c.was}, сейчас ${c.now}, исчезло ${c.gone}, найдено ${c.seen}${c.twice ? ` и повторов ${c.twice}` : ''}`;
-    return c.diff ? `${t}, не сходится на ${Math.abs(c.diff)}` : `${t}, сходится`;
-  };
-  /* найдено больше, чем исчезло: причин может быть несколько сразу. Людей называем */
-  const over = (c) => [c.stray ? `В «Out of time» есть время, которое не подошло ни к одному приёму: ${c.stray}. Из-за него приём посчитан пропавшим` : '', c.like ? `У пропавших есть приёмы, которые в выгрузке в те же секунды записаны на другое имя: ${c.like}. Возможно, это один человек` : '', c.hand ? `В нашем отчёте со всеми листами приёмов на ${c.hand} больше, чем в его «Total». Похоже, их дописали вручную, в выгрузке их и не было${c.who.length ? `. Проверьте: ${few(c.who.map((p) => `${p.nm} (лист «${p.src}»)`))}` : ''}` : '', c.fresh?.length ? `В выгрузке есть приёмы, которых нет в нашем отчёте: ${c.fresh.length}. Это ${few(c.fresh.map((p) => `${p.nm} (${NAMES[p.m]} ${p.t})`))}` : ''].filter(Boolean).join('. ') || 'Исчезло меньше, чем найдено. Возможно, в выгрузке появились новые приёмы или человека добавили в наш отчёт вручную';
-  const ctlWhy = (c) => (c.diff > 0 ? 'Эти приёмы исчезли из выгрузки, но в нашем файле их нет ни на одном листе. Возможно, их удалили из отчёта и никуда не записали' : c.diff < 0 ? over(c) : '');
+  /* контроль дня словами */
+  const ctlText = ({ ctl: c }) => `было ${c.was}, сейчас ${c.now}, разница ${c.gone}: пропало ${c.seen}${c.twice ? `, повторов ${c.twice}` : ''}${c.fresh.length ? `, появилось ${c.fresh.length}` : ''}, ${c.diff ? `не сходится на ${Math.abs(c.diff)}` : 'сходится'}`;
+  const meal = (p) => `${p.nm} (${NAMES[p.m]} ${p.t})`;
+  /* почему не сходится */
+  const ctlWhy = (c) =>
+    !c.diff
+      ? ''
+      : [
+          c.stray ? `В «Out of time» есть время, которое не подошло ни к одному приёму: ${c.stray}. Из-за него приём посчитан пропавшим` : '',
+          c.same.length ? `На одно имя у нас записано больше, чем в выгрузке: ${few(c.same.map((p) => `${p.nm} (${NAMES[p.m]}: у нас ${p.a}, в выгрузке ${p.b})`))}. Возможно, это тёзки: кто из них пропал, по имени не определить` : '',
+        ]
+          .filter(Boolean)
+          .join('. ') || 'Причину найти не удалось, сравните этот день вручную';
+  /* что ещё стоит знать про день: новые приёмы в выгрузке и чужое число в шапке */
+  const ctlMore = (c) => [c.fresh.length ? `Появилось в выгрузке: ${few(c.fresh.map(meal))}` : '', c.head != null ? `В шапке «Total: ${c.head}», а приёмов в файле ${c.was}` : ''].filter(Boolean).join('. ');
   const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
     MONN = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
   const C = { dark: 'FF0B5D47', soft: 'FFE2EFEA', line: 'FFC9D5D0', ink: 'FF16211C', mu: 'FF66756E', bad: 'FFB0271C', bads: 'FFFDEBE8', tot: 'FFFFF1B8', white: 'FFFFFFFF' };
@@ -204,20 +209,20 @@ window.Export = (() => {
     total(++r, 'Всего', from, { F: rec, ...Object.fromEntries(M.map((m, j) => ['GHIJ'[j], eat(m)])), [nl ? 'K' : 'J']: cmp.reduce((a, x) => a + x.extra.length, 0) });
     /* контроль */
     r += 2;
-    part(r++, 'Контроль: сколько приёмов исчезло из выгрузки и сколько найдено');
-    head(ws, r, ['№', 'Дата', 'Результат', 'Было при скачивании', 'Сейчас в выгрузке', 'Исчезло', 'Найдено', 'Повторы', 'Разница', 'Пояснение']);
+    part(r++, 'Контроль: разница = пропало + повторы − появилось. Считаем записи в файле на всех листах, а не «Total» в шапке');
+    head(ws, r, ['№', 'Дата', 'Результат', 'Было в нашем отчёте', 'Сейчас в выгрузке', 'Разница', 'Пропало', 'Повторы', 'Появилось', 'Пояснение']);
     wide(r);
     from = r + 1;
     cmp.forEach((x, i) => {
       const c = x.ctl;
       r++;
       wide(r);
-      if (c.no) return line(r, [i + 1, dmy(x.d), 'Не проверить', null, null, null, null, null, null, ctlText(x).replace('не проверить: ', '')], { color: C.mu });
-      line(r, [i + 1, dmy(x.d), c.diff ? 'Не сходится' : 'Сходится', c.was, c.now, c.gone, c.seen, c.twice, c.diff, ctlWhy(c) || null], { at: { 2: { bold: true, color: c.diff ? C.bad : C.dark }, 8: c.diff ? { bold: true, color: C.bad, bg: C.bads } : {} } });
-      if (c.diff) ws.getRow(r).height = 50;
+      const why = [ctlWhy(c), ctlMore(c)].filter(Boolean).join('. ');
+      line(r, [i + 1, dmy(x.d), c.diff ? `Не сходится на ${Math.abs(c.diff)}` : 'Сходится', c.was, c.now, c.gone, c.seen, c.twice, c.fresh.length, why || null], { at: { 2: { bold: true, color: c.diff ? C.bad : C.dark } } });
+      if (why.length > 55) ws.getRow(r).height = 15 * Math.ceil(why.length / 55);
     });
     const ck = (k) => cmp.reduce((a, x) => a + (x.ctl[k] || 0), 0);
-    total(++r, 'Всего', from, { D: ck('was'), E: ck('now'), F: ck('gone'), G: ck('seen'), H: ck('twice'), I: ck('diff') });
+    total(++r, 'Всего', from, { D: ck('was'), E: ck('now'), F: ck('gone'), G: ck('seen'), H: ck('twice'), I: cmp.reduce((a, x) => a + x.ctl.fresh.length, 0) });
     /* по дням */
     for (const x of cmp) {
       const like = x.lost.some((p) => p.like || p.src || p.add),
@@ -247,5 +252,5 @@ window.Export = (() => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  return { build, save, runs, added, few, ctlText, ctlWhy };
+  return { build, save, runs, added, few, meal, ctlText, ctlWhy };
 })();

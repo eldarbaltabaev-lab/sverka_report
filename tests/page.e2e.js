@@ -256,15 +256,16 @@ const t = (n, c, x) => {
       fs.unlinkSync(f);
       const r5 = w5.getWorksheet('09.12').getRow(3);
       t('и в Excel: два приёма и пояснение', r5.getCell(7).value === 2 && r5.getCell(8).value === '06:07:08' && r5.getCell(14).value === 'Завтрак с листа «take away»', r5.values);
-      /* контроль: 9 декабря завтрак с «take away» в Total не записан, 10-го всё сходится, 11-го в шапке нет Total */
+      /* контроль: считаем по записям в файле. 9 декабря завтрака с «take away» в шапке нет, 10-го всё сходится, 11-го в шапке нет Total */
       await p.setInputFiles('#f-own', [F.own(10, F.PEOPLE), F.own(11, F.PEOPLE, { total: null })]);
       await wait(p);
       await p.setInputFiles('#f-site', [F.site([[10, F.PEOPLE.slice(1)], [11, F.PEOPLE]])]);
-      await p.waitForFunction(() => /за 1 из 2 дней/.test(document.querySelector('.sum')?.innerText || ''));
+      await p.waitForFunction(() => /разница/.test(document.querySelector('.sum')?.innerText || ''));
       await p.waitForTimeout(900);
-      const ct = [await txt(p, '.sum'), await txt(p, '#body'), await txt(p, '#notes .miss')];
+      const ct = [await txt(p, '.sum'), await txt(p, '#body'), (await p.locator('#notes').textContent()).replace(/\s+/g, ' ')];
       if (SHOT) await p.screenshot({ path: SHOT + 'ctl.png', fullPage: true });
-      t('контроль виден под числами, у дня и в замечании', /Контроль не сходится за 1 из 2 дней\. Исчезло из выгрузки приёмов: 4, найдено: 5/.test(ct[0]) && /9 декабря .*! Контроль по приёмам: .* не сходится на 1/.test(ct[1]) && /10 декабря .*✓ Контроль по приёмам: .*исчезло 3, найдено 3, сходится/.test(ct[1]) && /^Контроль не сходится, эти дни стоит проверить: 09\.12: .*приёмов на 1 больше, чем в его «Total»/.test(ct[2]) && !/10\.12/.test(ct[2]) && (await p.locator('.sum .ctl').evaluate((e) => getComputedStyle(e).backgroundColor)) === 'rgba(0, 0, 0, 0)', ct);
+      t('контроль виден под числами и у дня, считается по файлу', /✓ Контроль сходится\. Приёмов в наших отчётах: 38, сейчас в выгрузке: 33, разница: 5\. Пропало: 5\./.test(ct[0]) && /9 декабря .*✓ Контроль по приёмам: .*разница 2: пропало 2, сходится/.test(ct[1]) && /10 декабря .*✓ Контроль по приёмам: .*разница 3: пропало 3, сходится/.test(ct[1]), ct);
+      t('чужое число в шапке названо, контролю не мешает', /«Total» в шапке не совпадает с числом приёмов в файле, дней: 1\. Сайт считает по файлу/.test(ct[2]) && /09\.12: в шапке 13, в файле 14/.test(ct[2]) && !/10\.12: в шапке/.test(ct[2]), ct[2]);
       const [d6] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
         w6 = new EJ.Workbook();
       await d6.saveAs(f);
@@ -272,7 +273,7 @@ const t = (n, c, x) => {
       fs.unlinkSync(f);
       const s6 = [];
       w6.getWorksheet('Сводная').eachRow((r) => s6.push(r.values.slice(1).map((v) => v?.result ?? v?.text ?? v ?? '').join('|')));
-      t('и в «Сводной»: результат по каждому дню', s6.some((r) => /\|09\.12\.2026\|Не сходится\|.*\|1\|2\|0\|-1\|В нашем отчёте со всеми листами приёмов на 1 больше/.test(r)) && s6.some((r) => /\|10\.12\.2026\|Сходится\|.*\|3\|3\|0\|0(\||$)/.test(r)) && s6.some((r) => /\|11\.12\.2026\|Не проверить\|.*нет «Total»/.test(r)), s6.filter((r) => /роверить|ходится/.test(r)).map((r) => r.slice(0, 200)));
+      t('и в «Сводной»: результат по каждому дню', s6.some((r) => /\|09\.12\.2026\|Сходится\|14\|12\|2\|2\|0\|0\|В шапке «Total: 13», а приёмов в файле 14/.test(r)) && s6.some((r) => /\|10\.12\.2026\|Сходится\|12\|9\|3\|3\|0\|0(\||$)/.test(r)) && s6.some((r) => /\|11\.12\.2026\|Сходится\|12\|12\|0\|0\|0\|0(\||$)/.test(r)), s6.filter((r) => /ходится/.test(r)).map((r) => r.slice(0, 200)));
       /* имя записано по-разному: один такой человек и один по-настоящему пропавший */
       await p.click('[data-clear="own"]');
       await p.click('[data-clear="site"]');
@@ -376,6 +377,17 @@ const t = (n, c, x) => {
       await wM.xlsx.load(fs.readFileSync(f));
       fs.unlinkSync(f);
       t('и в Excel сказано', /обед: нет в нашем отчёте, не сравнивается\. Без приёмов в отчёте, пропавшими не считаются: Zlata Zaglushkina/.test(String(wM.getWorksheet('04.12').getCell('A1').value)), wM.getWorksheet('04.12').getCell('A1').value);
+      /* «Grand Total» внизу не совпал с прочитанным, в выгрузке появился приём */
+      await p.click('[data-clear="own"]');
+      await p.click('[data-clear="site"]');
+      await p.setInputFiles('#f-own', [F.edit(F.own(4, F.PEOPLE), (A) => (A.find((r) => r.includes('Grand Total'))[5] = 40))]);
+      await wait(p);
+      await p.setInputFiles('#f-site', [F.site([[4, [...F.PEOPLE, ['Zlata Zaglushkina', 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', '', '12:10:00', '']]]])]);
+      await p.waitForSelector('.sum');
+      await p.waitForTimeout(900);
+      const gr = (await p.locator('#notes').textContent()).replace(/\s+/g, ' ');
+      t('Grand Total внизу не совпал: сайт просит проверить файл', /«Grand Total» внизу файла не совпадает с тем, что прочитал сайт\. Проверьте эти файлы:04\.12: внизу 40, прочитано 12/.test(gr), gr);
+      t('приём, которого нет в нашем отчёте, назван', /которых нет в наших отчётах: 1/.test(gr) && /04\.12: Zlata Zaglushkina \(обед 12:10:00\)/.test(gr) && /разница: -1\. Пропало: 0, появилось: 1\./.test(await txt(p, '#res')), [gr, await txt(p, '#res')]);
       t('и в Excel так же', all3.some((x) => /Ivan Primerov.*В выгрузке в Out of time: 15:45:00/.test(x)) && !all3.some((x) => /Aidar Testov/.test(x)), all3);
       await p.click('#theme');
       await p.reload();

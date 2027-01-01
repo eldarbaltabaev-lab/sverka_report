@@ -171,7 +171,7 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   const q = own(F.cut(F.own(5, [a, b, P('', '12:10:10', '18:10:10')], { side: { 'take away': [row('06:07:08')] } }), /breakfast/i));
   t('завтрак у нас удалён: с «take away» его человеку тоже не дописываем', q.off.join() === 'b' && !q.rows.some((p) => p.b), q.rows);
 }
-/* контроль: «Total» в шапке минус то, что в выгрузке сейчас, должно равняться найденному */
+/* контроль: записи в нашем файле минус записи в выгрузке = пропало + повторы − появилось. «Total» в шапке не участвует */
 {
   const n = (L) => L.reduce((x, r) => x + [4, 5, 6].filter((j) => r[j]).length, 0),
     full = n(F.PEOPLE),
@@ -182,12 +182,12 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   c1 = go({}, [[...a.slice(0, 6), ''], ...F.PEOPLE.slice(1)]);
   t('и когда у найденного человека пропал один приём', eq(c1, { gone: 1, seen: 1, diff: 0 }), c1);
   c1 = go({ total: full + 2 }, F.PEOPLE.slice(1));
-  t('два приёма удалили из отчёта без записи: не сходится на 2', eq(c1, { gone: 5, seen: 3, diff: 2 }), c1);
+  t('число в шапке чужое: считаем по файлу, шапку называем', eq(c1, { was: full, gone: 3, seen: 3, diff: 0, head: full + 2 }), c1);
   c1 = go({}, [...F.PEOPLE.slice(1), ['Novyi Chelovek', ...b.slice(1, 4), '06:01:01', '', '']]);
-  t('в выгрузке появился новый приём: не сходится в другую сторону', eq(c1, { gone: 2, seen: 3, diff: -1 }), c1);
+  t('в выгрузке появился новый приём: он посчитан и назван', eq(c1, { gone: 2, seen: 3, diff: 0, head: null }) && c1.fresh.length === 1 && c1.fresh[0].nm === 'Novyi Chelovek' && c1.fresh[0].m === 'b', c1);
   c1 = go({ total: full + 1, side: { 'Ошибка выгрузки': [[...a.slice(0, 4), '05.12.2026', 1, '06:09:09', 1]] } }, F.PEOPLE.slice(1));
   t('повтор с листа «Ошибка выгрузки» учтён отдельно', eq(c1, { gone: 4, seen: 3, twice: 1, diff: 0 }), c1);
-  c1 = go({ total: full + 1, side: { 'take away': [[...a.slice(0, 4), '05.12.2026', 1, '06:03:57', 1]] } }, [['Aidar Testov', ...a.slice(1)], ...F.PEOPLE.slice(1), ['Aidar Testov', ...a.slice(1, 4), '06:09:09', '', '']]);
+  c1 = go({ total: full + 1, side: { 'take away': [[...a.slice(0, 4), '05.12.2026', 1, '06:09:09', 1]] } }, [['Aidar Testov', ...a.slice(1)], ...F.PEOPLE.slice(1), ['Aidar Testov', ...a.slice(1, 4), '06:09:09', '', '']]);
   t('повтор есть и в отчёте, и в выгрузке: на контроль не влияет', eq(c1, { gone: 0, seen: 0, diff: 0 }), c1);
   const ot = (x) => [...a.slice(0, 4), '', a[5], a[6], x],
     early = [[...a.slice(0, 4), '04:45:10', a[5], a[6]], ...F.PEOPLE.slice(1)];
@@ -195,7 +195,23 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   t('приём из Out of time входит в счёт выгрузки', eq(c1, { now: full - n([b]), seen: n([b]), stray: 0, diff: 0 }), c1);
   c1 = go({}, [ot('11:07:10'), ...F.PEOPLE.slice(2)], early);
   t('время из Out of time не подошло ни к одному приёму: не сходится, причина известна', eq(c1, { stray: 1, diff: -1 }), c1);
-  t('нет Total в шапке или удалён приём: контроля нет', go({ total: null }, F.PEOPLE).no === 'total' && go({}, F.PEOPLE, F.PEOPLE, (x) => F.cut(x, /dinner/i)).no === 'off');
+  c1 = go({ total: null }, F.PEOPLE.slice(1));
+  t('нет Total в шапке: контроль есть', eq(c1, { was: full, gone: 3, diff: 0, head: null }), c1);
+  const noD = F.PEOPLE.filter((r) => r[6]).length;
+  c1 = go({}, F.PEOPLE.slice(1), F.PEOPLE, (x) => F.cut(x, /dinner/i));
+  t('ужин удалён: контроль по остальным приёмам', eq(c1, { was: full - noD, now: full - noD - 2, gone: 2, seen: 2, diff: 0, head: null }), c1);
+  /* повтор исчез из выгрузки, а сам человек на месте */
+  c1 = go({ side: { 'Ошибка выгрузки': [[...a.slice(0, 4), '05.12.2026', 1, '06:09:09', 1]] } }, F.PEOPLE);
+  t('исчез только повтор: он посчитан', eq(c1, { was: full + 1, gone: 1, seen: 0, twice: 1, diff: 0 }), c1);
+  /* один приём пропал, другой у того же человека появился: числа равны, но сайт говорит о обоих */
+  c1 = go({}, [[...a.slice(0, 4), '', a[5], a[6]], [...b.slice(0, 5), '12:15:00', b[6]], ...F.PEOPLE.slice(2)]);
+  t('приём пропал, другой появился: видно и то и другое', eq(c1, { gone: 0, seen: 1, diff: 0 }) && c1.fresh.length === 1 && c1.fresh[0].nm === b[0] && c1.fresh[0].t === '12:15:00', c1);
+  /* тёзки: у нас двое, в выгрузке один */
+  c1 = go({}, F.PEOPLE, [...F.PEOPLE, [a[0], 'TOO TEZKA', 'SECURITY', '03-1-02-00009-25', '06:30:00', '', '']]);
+  t('тёзки: не сходится, причина названа', eq(c1, { gone: 1, seen: 0, twice: 0, diff: 1 }) && c1.same.length === 1 && c1.same[0].nm === a[0] && c1.same[0].a === 2 && c1.same[0].b === 1, c1);
+  /* «Grand Total» внизу листа */
+  const g = own(F.own(5, F.PEOPLE));
+  t('Grand Total внизу прочитан и равен числу приёмов', g.grand === full && g.sum === full, [g.grand, g.sum]);
 }
 /* воскресный ужин: столбец называется стейком, написан с чужими буквами, стоит рядом с обычным ужином или назван незнакомо */
 {
@@ -330,25 +346,25 @@ for (const noDate of [false, true]) {
   const o = own({ ...B, buffer: Buffer.from(wb.write(w, { type: 'array', bookType: 'xlsx' })) }).rows.find((p) => p.nm === 'Ii Jj');
   t('лист без шапки: ночной обед и ужин на своих местах', o?.nl === '00:50:00' && o.d === '18:05:00' && !o.b && !o.l, o);
 }
-/* контроль: найдено больше, чем исчезло. Сайт говорит, почему и кто */
+/* дописано вручную, появилось в выгрузке, повторы: контроль сходится, а сайт называет людей */
 {
   const P = (nm, b, l, d) => [nm, 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', b, l, d],
     full = F.PEOPLE.reduce((n, p) => n + p.slice(4, 7).filter(Boolean).length, 0),
     go = (A, B, o) => C.compare({ '2026-12-05': own(F.own(5, A, { total: full, ...o })) }, [site(F.site([[5, B]]))]).days[0],
     a = F.PEOPLE[0];
   let c = go(F.PEOPLE, F.PEOPLE, { side: { 'take away': [[...P('Zlata Zaglushkina').slice(0, 4), '05.12.2026', 1, '12:30:00', 1]] } }).ctl;
-  t('человека дописали вручную на другой лист: назван он и лист', c.diff === -1 && c.hand === 1 && c.who.length === 1 && c.who[0].nm === 'Zlata Zaglushkina' && c.who[0].src === 'take away' && !c.fresh.length, c);
+  t('человека дописали вручную на другой лист: он посчитан, шапка названа', c.diff === 0 && c.was === full + 1 && c.seen === 1 && c.head === full && !c.fresh.length, c);
   c = go([...F.PEOPLE, P('Zlata Zaglushkina', '06:00:00', '', '')], F.PEOPLE).ctl;
-  t('дописали на первый лист: сказано, сколько', c.diff === -1 && c.hand === 1 && !c.who.length && !c.fresh.length, c);
+  t('дописали на первый лист: то же самое', c.diff === 0 && c.was === full + 1 && c.seen === 1 && c.head === full && !c.fresh.length, c);
   c = go(F.PEOPLE, [...F.PEOPLE.slice(1), P('Zlata Zaglushkina', '06:00:00', '', '')]).ctl;
-  t('в выгрузке появился новый человек: назван', c.diff === -1 && !c.hand && c.fresh.length === 1 && c.fresh[0].nm === 'Zlata Zaglushkina' && c.fresh[0].m === 'b' && c.fresh[0].t === '06:00:00', c);
+  t('в выгрузке появился новый человек: назван', c.diff === 0 && c.fresh.length === 1 && c.fresh[0].nm === 'Zlata Zaglushkina' && c.fresh[0].m === 'b' && c.fresh[0].t === '06:00:00', c);
   c = go(F.PEOPLE.slice(0, -1).concat([F.PEOPLE.at(-1).map((v, i) => (i === 5 ? '' : v))]), F.PEOPLE, { total: full - 1 }).ctl;
-  t('у того же человека появился ещё приём: назван приём', c.diff === -1 && !c.hand && c.fresh.length === 1 && c.fresh[0].m === 'l', c);
+  t('у того же человека появился ещё приём: назван приём', c.diff === 0 && c.fresh.length === 1 && c.fresh[0].m === 'l', c);
   c = go(F.PEOPLE, F.PEOPLE).ctl;
-  t('всё сходится: причин не пишем', c.diff === 0 && !('hand' in c) && !('fresh' in c), c);
+  t('ничего не изменилось: пояснений нет', c.diff === 0 && !c.fresh.length && !c.same.length && c.head === null, c);
   /* повтор записан у нас на другом листе: новым его не называем */
   c = go(F.PEOPLE, [...F.PEOPLE, P(a[0], '06:09:09', '', ''), P('Zlata Zaglushkina', '06:00:00', '', '')], { total: full + 1, side: { 'Ошибка выгрузки': [[...a.slice(0, 4), '05.12.2026', 1, '06:09:09', 1]] } }).ctl;
-  t('повтор с другого листа новым приёмом не назван', c.diff === -1 && !c.hand && c.fresh.map((p) => p.nm).join() === 'Zlata Zaglushkina', c);
+  t('повтор с другого листа новым приёмом не назван', c.diff === 0 && c.fresh.map((p) => p.nm).join() === 'Zlata Zaglushkina', c);
 }
 /* лист без шапки: рядом со временем турникет, 1/0, примечание или пусто. Столбцов на приём один или два */
 {
@@ -370,7 +386,7 @@ for (const noDate of [false, true]) {
     ['ужин в третьем столбце, рядом примечание: это повтор', [7, ...a, day, 1, null, null, '17:00:54', 'примечание'], ''],
   ]) t('лист без шапки: ' + name, got(read(...row), a[0]) === want, read(...row).rows.filter((p) => p.add));
   const o = read(7, ...a, day, 1, null, null, null, null, '18:21:29', trip);
-  t('лист без шапки: второй ужин, рядом турникет — это повтор', got(o, a[0]) === '' && o.rep.get(C.key(a[0])) === 1 && !o.bad.length, [...o.rep]);
+  t('лист без шапки: второй ужин, рядом турникет — это повтор', got(o, a[0]) === '' && o.rep.get(C.key(a[0]) + '|d') === 1 && !o.bad.length, [...o.rep]);
   const z = read(7, ...a, day, 1, null, '11:40:00', null, null, '18:21:29');
   t('время, которое не отнести к приёму, названо', z.bad.some((x) => /ошибка выгрузки.*18:21:29 не отнесено/.test(x.why)), z.bad);
 }
@@ -406,7 +422,7 @@ for (const noDate of [false, true]) {
   let r = go([P('Zlata Zaglushkina Obrazcova', ...T), ...F.PEOPLE], [P('Zlata Zaglushkina', '06:01:03', '', T[2]), ...F.PEOPLE]);
   t('лишнее слово, но время другое: человек пропал', nms(r.lost) === 'Zlata Zaglushkina Obrazcova' && !r.twin.length && !r.lost[0].like, r);
   r = go([P('Zlata Zaglushkina', ...T), ...F.PEOPLE], [P('Zlata', ...T), ...F.PEOPLE]);
-  t('общее слово одно: не склеиваем, даём подсказку, контроль называет причину', nms(r.lost) === 'Zlata Zaglushkina' && r.lost[0].like === 'Zlata' && r.ctl.diff === -2 && r.ctl.like === 2, r);
+  t('общее слово одно: не склеиваем, даём подсказку', nms(r.lost) === 'Zlata Zaglushkina' && r.lost[0].like === 'Zlata' && r.ctl.diff === 0 && r.ctl.seen === 2 && r.ctl.fresh.length === 2, r);
   r = go([P('Zlata Zaglushkina Obrazcova', ...T), ...F.PEOPLE], [P('Zlata Zaglushkina', ...T), P('Zlata Obrazcova', ...T), ...F.PEOPLE]);
   t('подходят двое: не гадаем', nms(r.lost) === 'Zlata Zaglushkina Obrazcova' && !r.twin.length, r);
 }

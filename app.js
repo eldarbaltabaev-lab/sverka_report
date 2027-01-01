@@ -263,6 +263,12 @@
       if (R.twins.length) h.push(`<div class="note inf twins"><details><summary>Имя записано по-разному: ${people(R.twins.length)}. Время совпало до секунды, поэтому в пропавших их нет</summary>${ul(R.twins.map((p) => `у нас ${esc(p.nm)}, в выгрузке ${esc(p.as)}: ${Export.runs(p.days)}`), 60)}</details></div>`);
       const miss = R.days.filter((x) => x.ctl?.diff);
       if (miss.length) h.push(`<div class="note miss"><b>Контроль не сходится, эти дни стоит проверить:</b>${ul(miss.map((x) => `${short(x.d)}: ${Export.ctlText(x)}. ${esc(Export.ctlWhy(x.ctl))}`), 31)}</div>`);
+      const news = R.days.filter((x) => x.ctl?.fresh.length),
+        heads = R.days.filter((x) => x.ctl?.head != null),
+        grand = mine.filter((o) => o.grand != null && !o.off.length && o.grand !== o.sum);
+      if (news.length) h.push(`<div class="note inf news"><details><summary>В выгрузке есть приёмы, которых нет в наших отчётах: ${news.reduce((a, x) => a + x.ctl.fresh.length, 0)}</summary>${ul(news.map((x) => `${short(x.d)}: ${esc(x.ctl.fresh.map(Export.meal).join(', '))}`), 31)}</details></div>`);
+      if (grand.length) h.push(`<div class="note grand"><b>«Grand Total» внизу файла не совпадает с тем, что прочитал сайт. Проверьте эти файлы:</b>${ul(grand.map((o) => `${short(o.day)}: внизу ${o.grand}, прочитано ${o.sum}`), 31)}</div>`);
+      if (heads.length) h.push(`<div class="note inf heads"><details><summary>«Total» в шапке не совпадает с числом приёмов в файле, дней: ${heads.length}. Сайт считает по файлу</summary>${ul(heads.map((x) => `${short(x.d)}: в шапке ${x.ctl.head}, в файле ${x.ctl.was}`), 31)}</details></div>`);
       /* почему приём не сравнивается: столбца нет совсем или он есть, но времени в нём нет ни у кого */
       const offs = MEALS.flatMap(([m]) => [false, true].map((col) => [m, col, R.days.filter((x) => x.off?.includes(m) && S.own[x.d].has.includes(m) === col).map((x) => x.d)])).filter(([, , D]) => D.length);
       const quiet = R.days.filter((x) => x.mute?.length);
@@ -291,14 +297,14 @@
   };
   const twins = (L) => `<details class="twin" open><summary>Имя записано по-разному: ${L.length}. Это не пропавшие</summary><div class="sc"><table><tr><th class="n">№</th><th>У нас</th><th>В выгрузке</th><th>Компания</th><th>Кост-код</th>${caps()}</tr>${L.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${mark(p.nm, p.as)}</b></td><td><b>${mark(p.as, p.nm)}</b></td><td>${esc(p.o)}</td><td class="t">${esc(p.c)}</td>${eats(p)}</tr>`).join('')}</table></div></details>`;
   const hit = (p) => !S.q || key(p.nm + ' ' + p.o + ' ' + p.c).includes(key(S.q));
-  const ctl = (x) => `<p class="ctl ${x.ctl.no ? '' : x.ctl.diff ? 'differ' : 'ok'}">${x.ctl.no ? '' : x.ctl.diff ? '! ' : '✓ '}Контроль по приёмам: ${Export.ctlText(x)}</p>`;
+  const ctl = (x) => `<p class="ctl ${x.ctl.diff ? 'differ' : 'ok'}">${x.ctl.diff ? '! ' : '✓ '}Контроль по приёмам: ${Export.ctlText(x)}</p>`;
   /* общий итог контроля под числами */
   function ctlSum(C) {
-    const K = C.filter((x) => !x.ctl.no),
-      bad = K.filter((x) => x.ctl.diff),
-      sum = (k) => K.reduce((a, x) => a + x.ctl[k], 0);
-    if (!K.length) return '<p class="ctl">Контроль по приёмам не посчитать: в шапке наших отчётов нет «Total» или удалён приём.</p>';
-    return `<p class="ctl ${bad.length ? 'differ' : 'ok'}"><b>${bad.length ? `! Контроль не сходится за ${bad.length} из ${K.length} дней.` : `✓ Контроль сходится${K.length < C.length ? ` за ${K.length} из ${C.length} дней, остальные не проверить` : ''}.`}</b> Исчезло из выгрузки приёмов: ${sum('gone')}, найдено: ${sum('seen')}${sum('twice') ? `, повторов: ${sum('twice')}` : ''}.</p>`;
+    const bad = C.filter((x) => x.ctl.diff),
+      sum = (f) => C.reduce((a, x) => a + f(x.ctl), 0),
+      twice = sum((c) => c.twice),
+      fresh = sum((c) => c.fresh.length);
+    return `<p class="ctl ${bad.length ? 'differ' : 'ok'}"><b>${bad.length ? `! Контроль не сходится за ${bad.length} из ${C.length} дней.` : '✓ Контроль сходится.'}</b> Приёмов в наших отчётах: ${sum((c) => c.was)}, сейчас в выгрузке: ${sum((c) => c.now)}, разница: ${sum((c) => c.gone)}. Пропало: ${sum((c) => c.seen)}${twice ? `, повторов: ${twice}` : ''}${fresh ? `, появилось: ${fresh}` : ''}.</p>`;
   }
   function dayBox(x) {
     const L = x.lost.filter(hit),
@@ -324,7 +330,7 @@
       const top = Math.max(...L.map((e) => e.rec));
       return L.length ? `<article class="box"><header><h2>Из каких компаний</h2><p>Полоса показывает число пропаж за все дни</p></header><div class="sc"><table><tr><th class="n">№</th><th>Компания</th><th class="n">Людей</th><th class="n">Пропаж за все дни</th>${caps(' class="n"')}<th class="n">Приёмов</th></tr>${L.map((e, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(e.o)}</b><span class="meter" style="--h:${e.rec / top}"></span></td><td class="n"><b>${e.who}</b></td>${[e.rec, ...shown().map((m) => e[m]), e.n].map((v) => `<td class="n">${v}</td>`).join('')}</tr>`).join('')}</table></div></article>` : `<div class="note inf">${S.q ? 'Ничего не найдено' : 'Пропавших нет'}</div>`;
     }
-    const D = S.day ? C.filter((x) => x.d === S.day) : C.filter((x) => x.lost.length || x.part.length || x.twin.length || x.ctl.diff);
+    const D = S.day ? C.filter((x) => x.d === S.day) : C.filter((x) => x.lost.length || x.part.length || x.twin.length || x.ctl.diff || x.ctl.fresh.length);
     return D.map(dayBox).join('') || (S.q ? '<div class="note inf">Никого не найдено</div>' : '');
   }
   /* fresh — новый расчёт: столбики растут, числа набегают. При нажатии на день или вкладку меняется только таблица */

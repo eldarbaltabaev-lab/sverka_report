@@ -62,8 +62,8 @@
     };
 
   /* столбец «Out of time»: человек пробился раньше или позже приёма, и турникет записал время отдельно.
-     Раскладываем по приёмам: 4–5 часов — завтрак, 11–12 — обед, 16–17 и 21–22 — ужин. Границы включены, последняя — до конца минуты */
-  const EARLY = { b: [['04:00:00', '05:00:59']], l: [['11:00:00', '12:00:59']], d: [['16:00:00', '17:00:59'], ['21:00:00', '22:00:59']] };
+     Раскладываем по приёмам: 4–5 и 9–10 часов — завтрак, 11–12 — обед, 16–17 и 21–22 — ужин. Границы включены, последняя — до конца минуты */
+  const EARLY = { b: [['04:00:00', '05:00:59'], ['09:00:00', '10:00:59']], l: [['11:00:00', '12:00:59']], d: [['16:00:00', '17:00:59'], ['21:00:00', '22:00:59']] };
   const times = (v) => {
     const s = typeof v === 'string' ? v : time(v); // в ячейке бывает несколько времён сразу
     return [...s.matchAll(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]m)?/gi)].map(([, h, m, c, ap]) => `${p2(ap ? (+h % 12) + (/p/i.test(ap) ? 12 : 0) : +h)}:${m}:${c || '00'}`);
@@ -236,7 +236,7 @@
         bad.push(...x.bad);
         for (const r of a) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);
       }
-    return { kind: 'report', name, site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
+    return { kind: 'report', name, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
   };
 
   /* люди с остальных листов, которых нет на первом. Повторы между листами складываются в одну запись: пустой приём берётся со следующего листа */

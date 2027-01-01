@@ -229,7 +229,7 @@ const t = (n, c, x) => {
       await p.waitForFunction(() => /3 декабря/.test(document.querySelector('#body')?.innerText || ''));
       await p.waitForTimeout(900);
       const nb = [await txt(p, '#notes .off'), await txt(p, '#body')];
-      t('столбец завтрака удалён: файл принят, сказано, что завтрак не сравнивается', /завтрак 03\.12/.test(nb[0]) && /Не сравнивается: завтрак/.test(nb[1]) && /Aidar Testov .* — 12:53:39 18:50:35 2/.test(nb[1]), nb);
+      t('столбец завтрака удалён: файл принят, сказано, что завтрак не сравнивается', /завтрак 03\.12 \(столбца нет\)/.test(nb[0]) && /Не сравнивается: завтрак/.test(nb[1]) && /Aidar Testov .* — 12:53:39 18:50:35 2/.test(nb[1]), nb);
       const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
         w2 = new EJ.Workbook();
       await d2.saveAs(f);

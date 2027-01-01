@@ -184,6 +184,8 @@ for (const noDate of [false, true]) {
   t('приём из своего столбца главнее, время числом читается, время вне промежутков названо', f.rows[0].b === '06:00:00' && !f.rows[0].early.b && f.rows[1].b === '04:30:00' && f.rows[1].early.b === '04:30:00' && f.rows[2].stray.join() === '14:00:00' && !f.rows[2].b && !f.rows[2].l && !f.rows[2].d, f.rows);
   const noB = own(F.cut(F.own(5, F.PEOPLE), /breakfast/i));
   const r = C.compare({ '2026-12-05': noB }, [site(F.site([[5, [...F.PEOPLE, P('Lena Rano', '', '', '', '04:40:00')]]]))]).days[0];
+  const late9 = site(F.site([[5, [P('Aa Bb', '', '', '', '09:00:56'), P('Cc Dd', '', '', '', '10:00:00'), P('Ee Ff', '', '', '', '08:59:59'), P('Gg Hh', '', '', '', '10:30:00')]]]));
+  t('с 9 до 10 — завтрак', late9.rows.map((p) => p.b || '-').join() === '09:00:56,10:00:00,-,-', late9.rows);
   const late = site(F.site([[5, [P('Aa Bb', '', '', '', '21:00:02'), P('Cc Dd', '', '', '', '22:00:00'), P('Ee Ff', '', '', '', '20:59:59'), P('Gg Hh', '', '', '', '22:30:00')]]]));
   t('после 21 до 22 — ужин', late.rows.map((p) => p.d || '-').join() === '21:00:02,22:00:00,-,-', late.rows);
   t('завтрак у нас удалён: завтрак из Out of time тоже не считается', !r.extra.length && r.hush === 1, r.extra);

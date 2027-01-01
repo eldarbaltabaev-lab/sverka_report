@@ -238,6 +238,15 @@ const t = (n, c, x) => {
       const q = w2.getWorksheet('03.12'),
         q3 = q.getRow(3);
       t('и в Excel: завтрак пустой, приёмов два, в заголовке пояснение', q3.getCell(8).value === null && q3.getCell(9).value === null && q3.getCell(7).value === 2 && q3.getCell(10).value === '12:53:39' && /завтрак: нет в нашем отчёте, не сравнивается/.test(q.getCell('A1').value), [q.getCell('A1').value, q3.values]);
+      /* воскресный ужин в столбце «STEAK» и незнакомый столбец */
+      await p.click('[data-clear="own"]');
+      await p.click('[data-clear="site"]');
+      await p.setInputFiles('#f-own', [F.rename(F.own(6, F.PEOPLE), /dinner/i, 'STEAK'), F.rename(F.own(7, F.PEOPLE), /dinner/i, 'Банкет')]);
+      await wait(p);
+      await p.setInputFiles('#f-site', [F.site([[6, F.PEOPLE], [7, F.PEOPLE]])]);
+      await p.waitForSelector('#notes .steak');
+      const sk = await txt(p, '#notes');
+      t('столбец STEAK посчитан ужином, незнакомый столбец назван', /Ужином считается столбец «STEAK»: 06\.12\./.test(sk) && /07\.12: столбец «Банкет», времён \d/.test(sk) && /ужин 07\.12 \(столбца нет\)/.test(sk) && !/ужин 06\.12/.test(sk), sk);
       /* «Out of time» в выгрузке */
       const R = F.PEOPLE.map((r) => [...r]);
       R[0][4] = '04:45:10';

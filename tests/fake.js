@@ -77,4 +77,15 @@ const cut = (f, re, { whole = true, clear } = {}) => {
   wb.Sheets[n] = XL.utils.aoa_to_sheet(A);
   return { ...f, buffer: Buffer.from(XL.write(wb, { type: 'array', bookType: 'xlsx' })) };
 };
-module.exports = {PEOPLE, own, site, month, record, book, X, cut };
+/* правка готового файла: fn получает строки первого листа и номер шапки */
+const edit = (f, fn) => {
+  const wb = XL.read(f.buffer, { type: 'buffer' }),
+    n = wb.SheetNames[0],
+    A = XL.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: null });
+  fn(A, A.findIndex((r) => r.some((c) => /cost code/i.test(c ?? ''))));
+  wb.Sheets[n] = XL.utils.aoa_to_sheet(A);
+  return { ...f, buffer: Buffer.from(XL.write(wb, { type: 'array', bookType: 'xlsx' })) };
+};
+/* другое название столбца */
+const rename = (f, re, name) => edit(f, (A, h) => (A[h][A[h].findIndex((c) => re.test(c ?? ''))] = name));
+module.exports = {edit, rename, PEOPLE, own, site, month, record, book, X, cut };

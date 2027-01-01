@@ -34,8 +34,16 @@
   const MEALS = [
     ['b', /breakfast|завтрак/],
     ['l', /lunch|обед/],
-    ['d', /dinner|ужин/],
+    ['d', /din+er|supper|ужин/],
   ];
+  /* по воскресеньям ужин подписан стейком: Steak, Stake, Steyk, «Стейк», «Стэйк». Это тоже ужин */
+  const STEAK = /st[ea]+[iy]?c?k|ст[еэ]й?к/;
+  /* русские и латинские буквы, одинаковые на вид, внутри одного слова («Dinnеr», «Cтейк»): пробуем прочитать и так, и так */
+  const RU = 'аеокртсхумнв',
+    EN = 'aeokptcxymhb',
+    alike = (c, from, to) => c.replace(/\p{L}+/gu, (w) => (/[a-z]/.test(w) && /[а-яё]/.test(w) ? w.replace(/./g, (x) => to[from.indexOf(x)] || x) : w)),
+    hit = (re, c) => re.test(c) || re.test(alike(c, RU, EN)) || re.test(alike(c, EN, RU)),
+    isMeal = (c) => hit(STEAK, c) || MEALS.some(([, re]) => hit(re, c));
   /* время приёма: «07:05:44», дата Excel или доля суток */
   const NAMES = { b: 'завтрак', l: 'обед', d: 'ужин' };
   const OFTEN = 5; // пропал столько дней и больше — выделяем в сводной
@@ -81,12 +89,30 @@
   };
 
   /* где в листе таблица: строка с Full Name и Cost Code */
-  const isHead = (r) => r.some((c) => typeof c === 'string' && /cost ?code|кост.?код/i.test(c)) && r.some((c) => typeof c === 'string' && MEALS.some(([, re]) => re.test(c.toLowerCase())));
+  const isHead = (r) => r.some((c) => typeof c === 'string' && /cost ?code|кост.?код/i.test(c)) && r.some((c) => typeof c === 'string' && isMeal(c.toLowerCase()));
   const head = (A, h = A.findIndex(isHead)) => {
     if (h < 0) return null;
     const H = A[h].map((c) => String(c ?? '').toLowerCase()),
-      ix = (re) => H.findIndex((c) => re.test(c));
-    return { h, H, ot: H.flatMap((c, j) => (/out\W*of\W*time|вне\W*врем/.test(c) ? [j] : [])), nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...Object.fromEntries(MEALS.map(([k, re]) => [k, ix(re)])) };
+      ix = (re) => H.findIndex((c) => hit(re, c)),
+      meals = Object.fromEntries(MEALS.map(([k, re]) => [k, H.findIndex((c) => hit(re, c) && !hit(STEAK, c))])),
+      st = H.flatMap((c, j) => (hit(STEAK, c) ? [j] : []));
+    /* st — все столбцы стейка. Нет «Dinner» — ужин берём из первого из них, остальные дополняют */
+    if (meals.d < 0 && st.length) meals.d = st[0];
+    return { h, H, ot: H.flatMap((c, j) => (/out\W*of\W*time|вне\W*врем/.test(c) ? [j] : [])), nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...meals, st };
+  };
+
+  /* приём в строке. После времени бывает столбец 1/0: единица без времени — тоже приём. Под объединённой шапкой время может стоять на столбец правее */
+  const eaten = (r, X, k) => {
+    const one = (j) => time(r[j]) || (X.H[j + 1] ? '' : r[j + 1] === 1 ? 'да' : isClock(r[j + 1]) ? time(r[j + 1]) : '');
+    if (X[k] < 0) return '';
+    return one(X[k]) || (k === 'd' ? X.st.filter((j) => j !== X.d).map(one).find(Boolean) || '' : '');
+  };
+  /* столбцы со временем, которые сайт не знает: [{col, n}]. Молча их не пропускаем */
+  const strange = (A, X) => {
+    const used = new Set([X.nm, X.o, X.dep, X.c, X.dt, X.n, ...[...MEALS.map(([k]) => X[k]), ...X.st, ...X.ot].filter((j) => j >= 0).flatMap((j) => (X.H[j + 1] ? [j] : [j, j + 1]))]),
+      n = {};
+    A.slice(X.h + 1).forEach((r) => has(r[X.nm]) && r.forEach((v, j) => !used.has(j) && isClock(v) && (n[j] = (n[j] || 0) + 1)));
+    return Object.entries(n).filter(([, c]) => c > 2).map(([j, c]) => ({ col: String(A[X.h][j] ?? '').trim() ? `«${String(A[X.h][j]).trim()}»` : `${XLSX.utils.encode_col(+j)} без заголовка`, n: c }));
   };
 
   /* остальные листы нашего файла («Take Away», «Ошибка выгрузки», «Лист1»): их ведут руками, шапка есть не всегда, впереди бывает номер.
@@ -126,7 +152,10 @@
         eat = {};
       if (/^((sub|grand)\s*)?total$/i.test(nm) || /^((sub|grand)\s*)?total$/i.test(s(q.o))) continue;
       MEALS.forEach(([m]) => (eat[m] = q[m] < 0 ? '' : clock(r[q[m]]) || (q.two && (r[q[m] + 1] === 1 || r[q[m] + 1] === '1') ? 'да' : '')));
-      if (X && X.nm >= 0) spread(r, X, eat);
+      if (X && X.nm >= 0) {
+        eat.d = eat.d || X.st.map((j) => clock(r[j])).find(Boolean) || '';
+        spread(r, X, eat);
+      }
       const any = eat.b || eat.l || eat.d,
         dated = q.dt >= 0 && isDay(r[q.dt]);
       if (!man(nm)) {
@@ -203,11 +232,7 @@
       }
       if (isTotal(r)) continue;
       const eat = {};
-      MEALS.forEach(([k]) => {
-        const j = Y[k];
-        /* после времени бывает столбец 1/0: единица без времени — тоже приём */
-        eat[k] = j < 0 ? '' : time(r[j]) || (!Y.H[j + 1] && r[j + 1] === 1 ? 'да' : '');
-      });
+      MEALS.forEach(([k]) => (eat[k] = eaten(r, Y, k)));
       const out = spread(r, Y, eat),
         any = eat.b || eat.l || eat.d || out.stray.length,
         raw = Y.dt < 0 ? null : r[Y.dt];
@@ -236,7 +261,7 @@
         bad.push(...x.bad);
         for (const r of a) for (const c of r) if (typeof c === 'string' && /\S\s+\S/.test(c) && c.length < 60) side.set(key(c), side.get(key(c)) || n);
       }
-    return { kind: 'report', name, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
+    return { kind: 'report', name, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
   };
 
   /* люди с остальных листов, которых нет на первом. Повторы между листами складываются в одну запись: пустой приём берётся со следующего листа */

@@ -138,6 +138,33 @@ t('период выгрузки: все дни от From до to', C.cover({ fr
   t('завтрак удалён, а человек с листа «Take Away» всё равно ищется', z.off.join() === 'b' && r.lost.map((p) => p.nm + p.b).join() === 'Timur Listov06:07:08', [z.off, r.lost]);
   t('столбцы на месте: сравниваются все три', !own(F.own(5, F.PEOPLE)).off.length);
 }
+/* воскресный ужин: столбец называется стейком, написан с чужими буквами, стоит рядом с обычным ужином или назван незнакомо */
+{
+  const exp = site(F.site([[6, F.PEOPLE]])),
+    cmp = (f) => {
+      const z = own(f);
+      return [z, C.compare({ '2026-12-06': z }, [exp]).days[0]];
+    },
+    base = cmp(F.own(6, F.PEOPLE))[1].sum.d,
+    dinners = F.PEOPLE.filter((r) => r[6]).length,
+    wrong = [];
+  for (const name of ['STEAK', '3.Steak', 'Stake', 'Steyk', 'Стейк', 'СТЭЙК', 'Cтейк', 'STEАК', 'Dinnеr', '3.Diner', 'Supper', 'УЖИН'])
+    for (const num of [false, true]) {
+      const [z, r] = cmp(F.rename(F.own(6, F.PEOPLE, { num }), /dinner/i, name));
+      if (z.off.length || z.odd.length || r.part.length || r.lost.length || r.extra.length || r.sum.d !== base || z.rows.filter((p) => p.d).length !== dinners) wrong.push([name, num, z.off, z.odd]);
+    }
+  t('ужин под названием Steak, «Стейк», с чужими буквами виден', !wrong.length, wrong);
+  /* у одного ужин в «Dinner», у остальных в «Steak» */
+  const [two, rt] = cmp(F.edit(F.own(6, F.PEOPLE), (A, h) => {
+    const j = A[h].findIndex((c) => /dinner/i.test(c ?? ''));
+    A.forEach((r, i) => r.splice(j + 2, 0, i === h ? 'STEAK' : null, null));
+    A.slice(h + 2).forEach((r) => ([r[j], r[j + 1], r[j + 2], r[j + 3]] = [null, null, r[j], r[j + 1]]));
+  }));
+  t('есть и Dinner, и Steak: ужин собран из обоих', two.steak.join() === 'STEAK' && two.rows.filter((p) => p.d).length === dinners && !rt.part.length && !rt.lost.length, two.rows);
+  const [x] = cmp(F.rename(F.own(6, F.PEOPLE), /dinner/i, 'Банкет'));
+  t('незнакомый столбец со временем назван, ужин не сравнивается', x.off.join() === 'd' && x.odd.length === 1 && x.odd[0].col === '«Банкет»' && x.odd[0].n === dinners, x.odd);
+  t('в обычном отчёте незнакомых столбцов нет', !own(F.own(6, F.PEOPLE)).odd.length && !own(F.own(6, F.PEOPLE, { num: true })).odd.length && !exp.odd.length, exp.odd);
+}
 /* удалены два столбца сразу, любые; удалены все три — файл не принимаем и другой лист за основной не берём */
 {
   const re = [/breakfast/i, /lunch/i, /dinner/i],

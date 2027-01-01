@@ -242,9 +242,15 @@
         stray = E.filter((p) => p.stray?.length);
       if (early.length) h.push(`<div class="note inf early"><b>Из столбца Out of time разложено по приёмам:</b> ${early.map(([m, n]) => `${Core.NAMES[m]} ${n}`).join(', ')}.</div>`);
       if (stray.length) h.push(`<div class="note stray"><details><summary>В Out of time есть время, которое не подходит ни к одному приёму: ${stray.length}. Оно не учтено</summary><p>Раскладывается так: ${MEALS.map(([m]) => `${Core.NAMES[m]} ${Core.EARLY[m].map(([a, b]) => `с ${+a.slice(0, 2)} до ${+b.slice(0, 2)}`).join(' и ')}`).join(', ')} часов.</p>${ul(stray.map((p) => `${short(p.day)}: ${esc(p.nm)}, ${p.stray.join(', ')}`), 60)}</details></div>`);
-      /* почему приём не сравнивается: столбца нет совсем или он есть, но пустой у всех */
+      /* стейк считаем ужином и говорим об этом; незнакомые столбцы со временем называем */
+      const mine = R.days.map((x) => S.own[x.d]),
+        steak = mine.filter((o) => o.steak.length),
+        odd = mine.filter((o) => o.odd.length);
+      if (steak.length) h.push(`<div class="note inf steak"><b>Ужином считается столбец</b> ${[...new Set(steak.flatMap((o) => o.steak))].map((n) => `«${esc(n)}»`).join(', ')}: ${Export.runs(steak.map((o) => o.day))}.</div>`);
+      if (odd.length) h.push(`<div class="note odd"><details open><summary>В нашем отчёте есть столбцы со временем, которых сайт не знает. Они не учтены</summary>${ul(odd.map((o) => `${short(o.day)}: ${o.odd.map((c) => `столбец ${esc(c.col)}, времён ${c.n}`).join('; ')}`), 31)}</details></div>`);
+      /* почему приём не сравнивается: столбца нет совсем или он есть, но времени в нём нет ни у кого */
       const offs = MEALS.flatMap(([m]) => [false, true].map((col) => [m, col, R.days.filter((x) => x.off?.includes(m) && S.own[x.d].has.includes(m) === col).map((x) => x.d)])).filter(([, , D]) => D.length);
-      if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что их нет на первом листе нашего отчёта: ${offs.map(([m, col, D]) => `${Core.NAMES[m]} ${Export.runs(D)} (${col ? 'столбец есть, но пустой' : 'столбца нет'})`).join('; ')}.</div>`);
+      if (offs.length) h.push(`<div class="note inf off"><b>Эти приёмы из выгрузки не берутся</b>, потому что их нет на первом листе нашего отчёта: ${offs.map(([m, col, D]) => `${Core.NAMES[m]} ${Export.runs(D)} (${col ? 'столбец есть, но времени в нём нет' : 'столбца нет'})`).join('; ')}.</div>`);
       if (R.noFile.length) h.push(`<div class="note">Нет нашего отчёта за дни, которые есть в выгрузке: ${R.noFile.map(short).join(', ')}. Эти дни не проверены.</div>`);
     }
     $('#notes').innerHTML = h.join('');

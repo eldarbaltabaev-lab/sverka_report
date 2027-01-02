@@ -133,7 +133,7 @@
       st = H.flatMap((c, j) => (hit(STEAK, c) ? [j] : []));
     /* st — все столбцы стейка. Нет «Dinner» — ужин берём из первого из них, остальные дополняют */
     if (meals.d < 0 && st.length) meals.d = st[0];
-    return { h, H, ot: H.flatMap((c, j) => (/out\W*of\W*time|вне\W*врем/.test(c) ? [j] : [])), nm: ix(/full name|person name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...meals, st, twin };
+    return { h, H, ot: H.flatMap((c, j) => (/out\W*of\W*time|вне\W*врем/.test(c) ? [j] : [])), nm: ix(/full name|person ?name|фио/), o: ix(/organization|компания/), dep: ix(/department|департамент/), c: ix(/cost ?code|кост.?код/), dt: ix(/^\s*(date|дата)/), n: ix(/nb meals/), ...meals, st, twin };
   };
 
   /* приём в строке. После времени бывает столбец 1/0: единица без времени — тоже приём. Под объединённой шапкой время может стоять на столбец правее */
@@ -268,7 +268,7 @@
     }
     if (!X && named.length) throw new Error(`на листе «${named[0]}» нет таблицы с приёмами пищи: нужен Cost Code и хотя бы один столбец Breakfast, Lunch или Dinner`);
     if (!X) throw new Error('нет таблицы со столбцами Cost Code и Breakfast, Lunch или Dinner');
-    if (X.H.some((c) => /take ?away|packed|person name/.test(c)) && !X.H.some((c) => /full name/.test(c))) return { kind: 'record', name, rows: [], days: [] };
+    if (!isBook(main) && X.H.some((c) => /take ?away|packed|person ?name/.test(c)) && !X.H.some((c) => /full name/.test(c))) return { kind: 'record', name, rows: [], days: [] };
     if (X.nm < 0) throw new Error('нет столбца Full Name');
     const r0 = XLSX.utils.decode_range(wb.Sheets[main]['!ref']).s.r + 1,
       rows = [],

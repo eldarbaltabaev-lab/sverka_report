@@ -469,6 +469,15 @@ for (const noDate of [false, true]) {
     o = C.ours(f)[0];
   t('из «Сводки» взяты только отчёты, take away и ошибка выгрузки', f.rows.length === F.PEOPLE.length && !o.rows.some((p) => p.nm === 'Ruchnoi Vvod') && [...new Set(f.more.map((p) => p.src))].join() === 'Ошибка выгрузки,TAKEAWAY ' && o.rows.some((p) => p.nm === 'Zlata Zaglushkina' && p.b === '06:10:00'), [f.rows.length, f.more]);
   t('остальные листы названы', f.skipped.join() === 'Meals Overview,MEALS SHEET REСORDS,Проверка Report,Calculator', f.skipped);
+  /* в «Сводке» Permanent имя подписано «PersonName», а на листе ошибок после каждого приёма пустой столбец */
+  const j = rep.findIndex((r) => r.includes('Full Name')),
+    pers = rep.map((r, i) => (i === j ? r.map((c) => (c === 'Full Name' ? 'PersonName' : c)) : r)),
+    H2 = ['Full Name', 'Organization', 'Department ', 'Costcode', 'Date', 'Nb Meals', 'Breakfast', null, 'Lunch', null, 'Dinner', ' Dinner Steak', 'комментариий '],
+    g = C.read(F.book({ 'MEALS SHEET REСORDS': alien, 'MEALS SHEET REPORT': pers, 'Ошибки выгрузки': [H2, [...L.slice(0, 5), 2, '06:10:00', 1, null, null, null, '17:40:02', 'Take away']] }), 'Сводка.xlsx'),
+    z = C.ours(g)[0].rows.find((p) => p.nm === 'Zlata Zaglushkina');
+  t('столбец «PersonName» в «Сводке» — это имя', g.kind === 'report' && g.rows.length === F.PEOPLE.length && g.rows.map((p) => p.nm).join() === f.rows.map((p) => p.nm).join(), [g.kind, g.rows.length]);
+  t('завтрак и стейк с листа «Ошибки выгрузки» взяты', z && z.b === '06:10:00' && z.d === '17:40:02' && !z.l, z);
+  t('отдельный файл Records с «PersonName» отчётом не считается', C.read(F.book({ Details: [['PersonName', 'Organization', 'Cost Code', 'Date', 'Nb Meals', 'BREAKFAST', 'BREAKFAST (TAKE AWAY)', 'LUNCH', 'DINNER'], [...L.slice(0, 5), 1, 1, 0, 0, 0]] }), 'Records.xlsx').kind === 'record');
   t('в обычном отчёте дня читаются все листы', !own(F.own(5, F.PEOPLE, { side: { Лист1: [L] } })).skipped.length && own(F.own(5, F.PEOPLE, { side: { Лист1: [L.slice(0, 6).concat(['06:10:00'])] } })).more.length === 1);
 }
 /* весь месяц одним файлом: «Grand Total» сверяется за каждый день */

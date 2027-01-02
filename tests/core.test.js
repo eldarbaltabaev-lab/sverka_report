@@ -426,6 +426,48 @@ for (const noDate of [false, true]) {
   r = go([P('Zlata Zaglushkina Obrazcova', ...T), ...F.PEOPLE], [P('Zlata Zaglushkina', ...T), P('Zlata Obrazcova', ...T), ...F.PEOPLE]);
   t('подходят двое: не гадаем', nms(r.lost) === 'Zlata Zaglushkina Obrazcova' && !r.twin.length, r);
 }
+/* другие листы с шапкой: время не в своём столбце, вне столбцов или не записано. Ничего не пропускаем молча */
+{
+  const HB = ['Full Name', 'Organization', 'Department', 'Cost Code', 'Date', 'Nb Meals', '1.Breakfast', null],
+    HA = [...HB, '2.Lunch', null, '3.Dinner', null, '4.NightDinner', null],
+    P = (i, o = {}) => Object.assign([...F.PEOPLE[i].slice(0, 4), '05.12.2026', 1, ...Array(10).fill(null)], o),
+    A = F.PEOPLE.map((r, i) => (i < 2 ? [...r.slice(0, 4), '', '', ''] : r)),
+    full = A.reduce((n, r) => n + r.slice(4, 7).filter(Boolean).length, 0),
+    day = (side) => own(F.own(5, A, { side })),
+    go = (o, L) => C.compare({ '2026-12-05': o }, [site(F.site([[5, L]]))]).days[0],
+    why = (o) => [...o.bad, ...o.notes].map((n) => n.why).join(' | '),
+    with1 = (i, c, x) => A.map((r, j) => (j === i ? Object.assign([...r], { [c]: x }) : r));
+  let o = day({ 'Ошибка выгрузки': [HA, P(0, { 8: '18:30:27', 9: 'Canteen Tripod 1' })] }),
+    x = go(o, with1(0, 6, '18:30:27'));
+  t('ужин записан под «Lunch»: посчитан ужином, пропавших нет', o.rows[0].d === '18:30:27' && !o.rows[0].l && !x.lost.length && !x.part.length && !x.ctl.diff && !x.ctl.fresh.length, [o.rows[0], x]);
+  t('и об этом сказано', /05\.12\.2026: время стоит в столбце «обед», а по времени это ужин/.test(why(o)), why(o));
+  o = day({ 'Ошибка выгрузки': [HA, P(0, { 14: '09:58:13' }), P(0, { 14: '10:24:01' }), P(1, { 14: '15:45:00' })] });
+  x = go(o, with1(0, 4, '09:58:13'));
+  t('время в столбце без заголовка: приём определён, второй такой же — повтор', o.rows[0].b === '09:58:13' && x.ctl.was === full + 2 && x.ctl.twice === 1 && !x.ctl.diff && !x.lost.length, [o.rows[0], x.ctl]);
+  t('сказано и про него, и про время вне приёмов', /столбце без заголовка.*Записей: 2/.test(why(o)) && /время 15:45:00 не отнесено ни к одному приёму/.test(why(o)), why(o));
+  o = day({ 'take away': [HB, P(0), P(1)] });
+  x = go(o, with1(0, 4, '06:06:06'));
+  t('на «take away» время не записано: завтрак всё равно считается и ищется', o.rows[0].b === 'да' && x.ctl.was === full + 2 && x.part.length + x.lost.length === 1 && x.ctl.seen === 1 && !x.ctl.diff && !x.ctl.fresh.length, [x.ctl, x.part, x.lost]);
+  t('и об этом сказано одной строкой', o.bad.length === 1 && /время не записано. Посчитано как завтрак.*Записей: 2/.test(why(o)), why(o));
+  o = day({ 'Ошибка выгрузки': [HA, P(2)] });
+  t('приёмов на листе несколько, времени нет: не гадаем, но говорим', !o.rows.some((p) => p.add) && /нет ни одного времени приёма/.test(why(o)), why(o));
+  const c = F.PEOPLE[2],
+    k = [4, 5, 6].find((j) => c[j]);
+  o = day({ 'Ошибка выгрузки': [HA, P(2, { [k * 2 - 2]: c[k] })] });
+  x = go(o, A);
+  t('одна и та же запись на двух листах: один приём, и об этом сказано', x.ctl.was === full && !x.ctl.twice && !x.ctl.diff && /уже записан на первом листе, посчитан один раз/.test(why(o)), [x.ctl, why(o)]);
+}
+/* весь месяц одним файлом: «Grand Total» сверяется за каждый день */
+{
+  const f = (d) => F.edit(F.own(d, F.PEOPLE), () => {}),
+    XL2 = XL.utils,
+    rows = [3, 4, 5].flatMap((d, i) => ((A) => (i ? A.slice(2) : A))(XL2.sheet_to_json(((w) => w.Sheets[w.SheetNames[0]])(XL.read(f(d).buffer, { type: 'buffer' })), { header: 1, defval: null }))),
+    g = rows.findLastIndex((r) => r.includes('Grand Total')),
+    n = F.PEOPLE.reduce((a, r) => a + r.slice(4, 7).filter(Boolean).length, 0);
+  rows[g][5] = 99;
+  const o = C.ours(C.read(F.book({ 'Meals report': rows }), 'декабрь.xlsx'));
+  t('месяц одним файлом: три дня, у каждого свой Grand Total', o.length === 3 && o.every((x) => x.sum === n) && o.map((x) => x.grand).join() === [n, n, 99].join(), o.map((x) => [x.day, x.grand, x.sum]));
+}
 t('Record узнан и не считается', C.read(F.record().buffer, 'Record').kind === 'record');
 let e = '';
 try {

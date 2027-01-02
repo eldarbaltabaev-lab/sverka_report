@@ -108,6 +108,16 @@
     return '';
   };
   const anyMeal = (eat) => MEALS.some(([k]) => eat[k]);
+  /* другие листы ведут руками, и время там бывает не в своём столбце: 18:30 под «Lunch» — это ужин. Переносим по времени, если такого приёма
+     у человека ещё нет. Возвращает, что перенесли: [[откуда, куда]] */
+  const shift = (eat) =>
+    MEALS.flatMap(([a]) => {
+      const T = eat[a] ? times(eat[a]) : [],
+        b = T.length === 1 && mealAt(T[0]);
+      if (!b || b === a || eat[b]) return [];
+      [eat[a], eat[b]] = ['', eat[a]];
+      return [[a, b]];
+    });
 
   /* где в листе таблица: строка с Full Name и Cost Code */
   const isHead = (r) => r.some((c) => typeof c === 'string' && /cost ?code|кост.?код/i.test(c)) && r.some((c) => typeof c === 'string' && isMeal(c.toLowerCase()));
@@ -159,7 +169,16 @@
       bad = [],
       firm = (v) => firms.has(key(v)) || /^\s*(too|тоо|ao|ао|ип|llp)[\s"«]/i.test(v),
       man = (v) => isName(v) && !firm(v),
-      bit = (v) => v === 0 || v === 1 || v === '0' || v === '1';
+      bit = (v) => v === 0 || v === 1 || v === '0' || v === '1',
+      /* only — единственный приём этого листа («take away» бывает только с завтраком) */
+      only = X && X.nm >= 0 && !X.ot.length && !X.st.length && ((L) => (L.length === 1 ? L[0] : ''))(MEALS.map(([m]) => m).filter((m) => X[m] >= 0)),
+      /* что сайт понял сам, называем одной строкой на день, а не на каждого человека */
+      said = new Map(),
+      say = (why, i, r, dt, nm) => {
+        const d = dt >= 0 && isDay(r[dt]) ? dmy(iso(r[dt])) : '',
+          e = said.get(d + why) || said.set(d + why, { row: i + r0, d, why, L: [] }).get(d + why);
+        e.L.push(nm);
+      };
     for (let i = X && X.nm >= 0 ? X.h + 1 : 0; i < A.length; i++) {
       const r = A[i];
       if (isTotal(r)) continue;
@@ -183,14 +202,29 @@
       }
       const s = (n) => (n < 0 ? '' : String(r[n] ?? '').trim()),
         nm = s(q.nm),
-        eat = {};
+        eat = {},
+        more = []; // приём записан в строке ещё раз: это повтор
       if (/^((sub|grand)\s*)?total$/i.test(nm) || /^((sub|grand)\s*)?total$/i.test(s(q.o))) continue;
       MEALS.forEach(([m]) => (eat[m] = q[m] < 0 ? '' : clock(r[q[m]]) || (q.two && (r[q[m] + 1] === 1 || r[q[m] + 1] === '1') ? 'да' : '')));
       if (X && X.nm >= 0) {
         eat.d = eat.d || X.st.map((j) => clock(r[j])).find(Boolean) || '';
-        byTime(eat);
         spread(r, X, eat);
-      } else byTime(eat);
+        /* время правее таблицы, в столбце без заголовка: приём определяем по времени */
+        r.forEach((v, n) => {
+          const t = n > Math.max(X.nm, X.c, X.dt) && !X.H[n] && !MEALS.some(([m]) => X[m] === n) ? clock(v) : '',
+            m = t && mealAt(t);
+          if (!t || !man(nm)) return;
+          if (!m) return bad.push({ row: i + r0, nm, why: `лист «${src}»: время ${t} не отнесено ни к одному приёму` });
+          say('время стоит в столбце без заголовка, приём определён по времени', i, r, X.dt, nm);
+          if (!eat[m]) eat[m] = t;
+          else more.push({ m, t });
+        });
+        if (only && !anyMeal(eat) && man(nm) && isDay(r[q.dt])) {
+          eat[only] = 'да';
+          say(`время не записано. Посчитано как ${NAMES[only]}: других приёмов на этом листе нет`, i, r, X.dt, nm);
+        }
+      }
+      shift(eat).forEach(([a, b]) => man(nm) && say(`время стоит в столбце «${NAMES[a]}», а по времени это ${NAMES[b]}. Посчитано по времени`, i, r, q.dt, nm));
       const any = anyMeal(eat),
         dated = q.dt >= 0 && isDay(r[q.dt]);
       if (!man(nm)) {
@@ -199,8 +233,11 @@
       }
       if (!any && !dated && !/\d/.test(s(q.c)) && !onlyName(nm)) continue; // заголовок или пояснение
       const full = any || dated || /\d/.test(s(q.c));
-      out.push({ nm, k: key(nm), o: full ? s(q.o) : '', dep: full ? s(q.dep) : '', c: full ? s(q.c) : '', day: dated ? iso(r[q.dt]) : null, raw: '', row: i + r0, n: 0, ...eat, src, bare: !any });
+      const p = { nm, k: key(nm), o: full ? s(q.o) : '', dep: full ? s(q.dep) : '', c: full ? s(q.c) : '', day: dated ? iso(r[q.dt]) : null, raw: '', row: i + r0, n: 0, ...eat, src, bare: !any, full };
+      out.push(p);
+      more.forEach(({ m, t }) => out.push({ ...p, ...Object.fromEntries(MEALS.map(([x]) => [x, x === m ? t : ''])) }));
     }
+    for (const e of said.values()) bad.push({ row: e.row, why: `лист «${src}»${e.d ? `, ${e.d}` : ''}: ${e.why}. ${e.L.length > 1 ? `Записей: ${e.L.length}, ` : ''}${[...new Set(e.L)].slice(0, 3).join(', ')}${new Set(e.L).size > 3 ? ' и другие' : ''}` });
     return { out, bad };
   };
 
@@ -263,7 +300,7 @@
       const r = A[i],
         t = [r[Y.nm], r[Y.o]].map((x) => String(x ?? '').trim());
       if (t.some((x) => /^((sub|grand)\s*)?total$/i.test(x))) {
-        if (t.some((x) => /^grand\s*total$/i.test(x)) && Y.n >= 0) grand.push(+r[Y.n]);
+        if (t.some((x) => /^grand\s*total$/i.test(x)) && Y.n >= 0) grand.push({ d: iso(r[Y.dt]), n: +r[Y.n] });
         prev = null;
         continue;
       }
@@ -304,7 +341,7 @@
     /* «Total: 813» над таблицей. Его иногда правят вручную, поэтому в расчёт не берём, только сообщаем, если он не совпал с файлом.
        grand — «Grand Total» внизу первого листа, sum — сколько приёмов прочитал сайт: должны совпасть */
     const was = A.slice(0, X.h).flat().map((c) => (typeof c === 'string' ? c.match(/total\s*:?\s*(\d[\d\s]*)$/i) : null)).find(Boolean);
-    return { kind: 'report', name, grand: grand.length === 1 && grand[0] >= 0 ? grand[0] : null, sum: rows.reduce((n, p) => n + p.cnt, 0), was: was ? +was[1].replace(/\s/g, '') : null, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
+    return { kind: 'report', name, grand: grand.length === 1 && grand[0].n >= 0 ? grand[0].n : null, grands: grand, sum: rows.reduce((n, p) => n + p.cnt, 0), was: was ? +was[1].replace(/\s/g, '') : null, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
   };
 
   /* люди с остальных листов, которых нет на первом. Повторы между листами складываются в одну запись: пустой приём берётся со следующего листа */
@@ -324,7 +361,6 @@
   };
   const sideNotes = (L, more, day) =>
     L.flatMap((p) => [
-      ...(p.bare ? [{ row: p.row, nm: p.nm, why: `лист «${p.src}»: нет ни одного времени приёма` }] : []),
       ...more.filter((q) => q.k === p.k && q.day && q.day !== day).map((q) => ({ row: q.row, nm: q.nm, why: `лист «${q.src}»: дата ${dmy(q.day)}, а файл за ${dmy(day)}` })),
     ]);
 
@@ -359,16 +395,24 @@
         return { ...r, ...Object.fromEntries(Object.entries(e).map(([m, x]) => [m, x.t])), add: Object.fromEntries(Object.entries(e).map(([m, x]) => [m, x.src])) };
       });
       /* rep — повторы: записи с других листов, которые в расчёт не взяты, потому что такой приём у человека уже есть. Нужны только для контроля */
+      const today = (o.more || []).filter((q) => !q.day || q.day === o.day),
+        /* та же запись до секунды (или без времени) уже есть на первом листе: это один приём, а не два. Считаем один раз и говорим об этом */
+        same = (q, m) => !!main.get(q.k)?.some((p) => p[m] && (p[m] === q[m] || q[m] === 'да')),
+        copy = today.flatMap((q) => MEALS.map(([m]) => m).filter((m) => q[m] && !off.includes(m) && same(q, m)).map((m) => ({ q, m })));
+      if (copy.length) o.notes.push({ row: copy[0].q.row, why: `лист «${copy[0].q.src}»${f.days.length > 1 ? `, ${dmy(o.day)}` : ''}: приём уже записан на первом листе, посчитан один раз: ${copy.slice(0, 3).map(({ q, m }) => `${q.nm} (${NAMES[m]}${q[m] === 'да' ? '' : ' ' + q[m]})`).join(', ')}${copy.length > 3 ? ` и ещё ${copy.length - 3}` : ''}` });
+      /* строка на другом листе есть, а приёма в ней нет */
+      const fed = new Set(today.filter((q) => !q.bare).map((q) => q.k));
+      today.filter((q) => q.bare && !fed.has(q.k) && (q.full || !main.has(q.k))).forEach((q) => o.notes.push({ row: q.row, nm: q.nm, why: `лист «${q.src}»: нет ни одного времени приёма` }));
       const all = new Set(),
         used = new Set(rows.flatMap((p) => MEALS.map(([m]) => `${p.k}|${m}|${p[m]}`))),
         again = new Map();
-      (o.more || []).filter((q) => !q.day || q.day === o.day).forEach((q) => MEALS.forEach(([m]) => q[m] && !off.includes(m) && all.add(`${q.k}|${m}|${q[m]}`)));
+      today.forEach((q) => MEALS.forEach(([m]) => q[m] && !off.includes(m) && !same(q, m) && all.add(`${q.k}|${m}|${q[m]}`)));
       all.forEach((x) => {
         const k = x.slice(0, x.lastIndexOf('|')); // человек и приём
         if (!used.has(x)) again.set(k, (again.get(k) || 0) + 1);
       });
       /* held — у кого приём этого дня записан на другом листе, даже если такой приём мы не сравниваем */
-      const held = new Set((o.more || []).filter((q) => (!q.day || q.day === o.day) && anyMeal(q)).map((q) => q.k));
+      const held = new Set(today.filter(anyMeal).map((q) => q.k));
       return { ...o, off, rows, rep: again, held };
     });
   const split = (f) => {
@@ -378,7 +422,7 @@
       dated = Object.values(f.cnt).reduce((a, b) => a + b, 0);
     if (!day) return [];
     /* в одном файле несколько дней: раскладываем по датам строк */
-    if (top && top[1] / dated < 0.8) return f.days.map((d) => ({ ...f, was: null, grand: null, day: d, notes: [], rows: ((L) => [...L, ...extraRows(L, (f.more || []).filter((p) => p.day === d), d)])(f.rows.filter((p) => p.day === d)), bad: d === f.days[0] ? [...f.bad, ...f.rows.filter((p) => !p.day).map((p) => ({ row: p.row, nm: p.nm, why: 'нет даты, а в файле несколько дней: строка не участвует' }))] : [] }));
+    if (top && top[1] / dated < 0.8) return f.days.map((d) => ({ ...f, was: null, grand: ((L) => (L.length === 1 && L[0].n >= 0 ? L[0].n : null))(f.grands.filter((g) => g.d === d)), sum: f.rows.reduce((n, p) => n + (p.day === d ? p.cnt : 0), 0), day: d, notes: [], rows: ((L) => [...L, ...extraRows(L, (f.more || []).filter((p) => p.day === d), d)])(f.rows.filter((p) => p.day === d)), bad: d === f.days[0] ? [...f.bad, ...f.rows.filter((p) => !p.day).map((p) => ({ row: p.row, nm: p.nm, why: 'нет даты, а в файле несколько дней: строка не участвует' }))] : [] }));
     const notes = f.rows.filter((p) => p.day !== day).map((p) => ({ row: p.row, nm: p.nm, why: p.raw ? `дата «${p.raw}» не читается` : p.day ? `дата ${dmy(p.day)}, а файл за ${dmy(day)}` : 'нет даты' }));
     const add = extraRows(f.rows, f.more || [], day);
     return [{ ...f, day, notes: [...notes, ...sideNotes(add, f.more || [], day)], rows: [...f.rows.map((p) => ({ ...p, day })), ...add] }];

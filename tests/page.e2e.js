@@ -315,7 +315,7 @@ const t = (n, c, x) => {
       const S = R.map((r) => [...r]);
       S[0].splice(4, 1, '');
       S[0][7] = '04:45:10';
-      S[1].splice(6, 1, '', '15:45:00');
+      S[1].splice(6, 1, '', '15:46:00');
       await p.click('[data-clear="own"]');
       await p.click('[data-clear="site"]');
       await p.setInputFiles('#f-own', [F.own(4, R)]);
@@ -324,8 +324,8 @@ const t = (n, c, x) => {
       await p.waitForSelector('.sum');
       await p.waitForTimeout(900);
       const ot = [await txt(p, '#notes'), await txt(p, '#body')];
-      t('Out of time: сказано, сколько разложено и какое время не подошло', /разложено по приёмам: завтрак 1\./.test(ot[0]) && /не подходит ни к одному приёму: 1/.test(ot[0]) && (await p.locator('.stray li').textContent()) === '04.12: Ivan Primerov, 15:45:00', ot);
-      t('человек с ранним завтраком не числится с пропавшим приёмом', /пропал приём пищи: 1/.test(ot[1]) && !/Aidar Testov/.test(ot[1]) && /Ivan Primerov в выгрузке в Out of time: 15:45:00/.test(ot[1]), ot[1]);
+      t('Out of time: сказано, сколько разложено и какое время не подошло', /разложено по приёмам: завтрак 1\./.test(ot[0]) && /не подходит ни к одному приёму: 1/.test(ot[0]) && (await p.locator('.stray li').textContent()) === '04.12: Ivan Primerov, 15:46:00', ot);
+      t('человек с ранним завтраком не числится с пропавшим приёмом', /пропал приём пищи: 1/.test(ot[1]) && !/Aidar Testov/.test(ot[1]) && /Ivan Primerov в выгрузке в Out of time: 15:46:00/.test(ot[1]), ot[1]);
       const [d3] = await Promise.all([p.waitForEvent('download'), p.click('#dl')]),
         w3 = new EJ.Workbook();
       await d3.saveAs(f);
@@ -388,7 +388,25 @@ const t = (n, c, x) => {
       const gr = (await p.locator('#notes').textContent()).replace(/\s+/g, ' ');
       t('Grand Total внизу не совпал: сайт просит проверить файл', /«Grand Total» внизу файла не совпадает с тем, что прочитал сайт\. Проверьте эти файлы:04\.12: внизу 40, прочитано 12/.test(gr), gr);
       t('приём, которого нет в нашем отчёте, назван', /которых нет в наших отчётах: 1/.test(gr) && /04\.12: Zlata Zaglushkina \(обед 12:10:00\)/.test(gr) && /разница: -1\. Пропало: 0, появилось: 1\./.test(await txt(p, '#res')), [gr, await txt(p, '#res')]);
-      t('и в Excel так же', all3.some((x) => /Ivan Primerov.*В выгрузке в Out of time: 15:45:00/.test(x)) && !all3.some((x) => /Aidar Testov/.test(x)), all3);
+      /* «Сводка» городка: лишние листы не читаются и названы; время из Out of time совпало с нашим до секунды */
+      {
+        const XL = require('../lib/xlsx-0.20.3.full.min.js'),
+          A = F.PEOPLE.map((r, i) => (i ? r : [...r.slice(0, 4), '', '11:01:11', ''])),
+          w = XL.read(F.own(4, A).buffer, { type: 'buffer' }),
+          R = XL.utils.sheet_to_json(w.Sheets[w.SheetNames[0]], { header: 1, defval: null });
+        await p.click('[data-clear="own"]');
+        await p.click('[data-clear="site"]');
+        await p.setInputFiles('#f-own', [{ ...F.own(4, A), name: 'Сводка.xlsx', buffer: F.book({ 'MEALS SHEET REСORDS': R, 'MEALS SHEET REPORT': R, Calculator: R }) }]);
+        await wait(p);
+        await p.setInputFiles('#f-site', [F.site([[4, [[...A[0].slice(0, 4), '', '', '', '11:01:11'], ...A.slice(1)]]])]);
+        await p.waitForSelector('.sum');
+        await p.waitForTimeout(900);
+        const bk = (await p.locator('#notes').textContent()).replace(/\s+/g, ' '),
+          rs = await txt(p, '#res');
+        t('«Сводка»: прочитан только лист с отчётами, остальные названы', /Сводка\.xlsx: взяты только листы с отчётами.*Не читались: «MEALS SHEET REСORDS», «Calculator»/.test(bk), bk);
+        t('11:01:11 из Out of time найдено по нашему отчёту', new RegExp(`поэтому приём найден: 04\\.12 ${A[0][0]} \\(обед 11:01:11\\)`).test(bk) && !/Оно не учтено/.test(bk) && /Контроль сходится.*Пропало: 0/.test(rs), [bk, rs]);
+      }
+      t('и в Excel так же', all3.some((x) => /Ivan Primerov.*В выгрузке в Out of time: 15:46:00/.test(x)) && !all3.some((x) => /Aidar Testov/.test(x)), all3);
       await p.click('#theme');
       await p.reload();
       t('выбранная тема запоминается', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark');

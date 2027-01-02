@@ -243,14 +243,22 @@
 
   /* файл → {kind:'report'|'record', site, rows, days, from, to, side, bad}. site — похоже на выгрузку с корпоративного сайта */
   const read = (buf, name) => {
-    const wb = XLSX.read(buf, { type: 'array', cellDates: true }),
+    /* «Сводка» городка: отчёты лежат на листе «MEALS SHEET REPORT», рядом ручной «Records», «Calculator» и другие. Берём только отчёты,
+       «take away» и «ошибку выгрузки», остальные листы даже не читаем и говорим об этом (skipped) */
+    const isBook = (n) => hit(/meals\s*sheet\s*report/, n.toLowerCase()),
+      isRep = (n) => isBook(n) || /meals report/i.test(n),
+      names = XLSX.read(buf, { type: 'array', bookSheets: true }).SheetNames,
+      need = names.some(isBook) ? names.filter((n) => isBook(n) || hit(/take\W*away|ошибк|выгруз/, n.toLowerCase())) : null,
+      skipped = need ? names.filter((n) => !need.includes(n)) : [];
+    const wb = XLSX.read(buf, { type: 'array', cellDates: true, ...(need ? { sheets: need } : {}) }),
+      full = (n) => !!wb.Sheets[n]?.['!ref'],
       sheet = (n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }),
-      order = [...wb.SheetNames].sort((a, b) => /meals report/i.test(b) - /meals report/i.test(a));
+      order = [...wb.SheetNames].sort((a, b) => isRep(b) - isRep(a));
     let A, X, main;
     /* есть лист «Meals report…», но таблицы на нём не видно: другой лист («Ошибка выгрузки») вместо него не берём, счёт был бы неверным */
-    const named = order.filter((n) => /meals report/i.test(n) && wb.Sheets[n]['!ref']);
+    const named = order.filter((n) => isRep(n) && full(n));
     for (const n of named.length ? named : order) {
-      if (!wb.Sheets[n]['!ref']) continue;
+      if (!full(n)) continue;
       const a = sheet(n),
         x = head(a);
       if (x) {
@@ -331,7 +339,7 @@
     const side = new Map(),
       more = [];
     for (const n of wb.SheetNames)
-      if (n !== main && wb.Sheets[n]['!ref']) {
+      if (n !== main && full(n)) {
         const a = sheet(n),
           x = sideRows(a, n, XLSX.utils.decode_range(wb.Sheets[n]['!ref']).s.r + 1, new Set(rows.map((p) => key(p.o))), X);
         more.push(...x.out);
@@ -341,7 +349,7 @@
     /* «Total: 813» над таблицей. Его иногда правят вручную, поэтому в расчёт не берём, только сообщаем, если он не совпал с файлом.
        grand — «Grand Total» внизу первого листа, sum — сколько приёмов прочитал сайт: должны совпасть */
     const was = A.slice(0, X.h).flat().map((c) => (typeof c === 'string' ? c.match(/total\s*:?\s*(\d[\d\s]*)$/i) : null)).find(Boolean);
-    return { kind: 'report', name, grand: grand.length === 1 && grand[0].n >= 0 ? grand[0].n : null, grands: grand, sum: rows.reduce((n, p) => n + p.cnt, 0), was: was ? +was[1].replace(/\s/g, '') : null, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
+    return { kind: 'report', name, skipped, grand: grand.length === 1 && grand[0].n >= 0 ? grand[0].n : null, grands: grand, sum: rows.reduce((n, p) => n + p.cnt, 0), was: was ? +was[1].replace(/\s/g, '') : null, has: MEALS.map(([k]) => k).filter((k) => X[k] >= 0), steak: X.st.map((j) => String(A[X.h][j]).trim()), odd: strange(A, X), site: X.H.some((c) => /personnel number/.test(c)) || !!from, rows, days: Object.keys(cnt).sort(), cnt, from, to, side, more, bad, gone: MEALS.map(([k]) => k).filter((k) => X[k] < 0) };
   };
 
   /* люди с остальных листов, которых нет на первом. Повторы между листами складываются в одну запись: пустой приём берётся со следующего листа */
@@ -493,7 +501,17 @@
         continue;
       }
       const A = group(f.rows),
-        B = group(E.filter((p) => p.day === d)),
+        /* время из «Out of time» не подошло ни к одному приёму (11:01), а у нас та же секунда стоит в столбце приёма: это он и есть. met — что так нашли */
+        met = [],
+        Ed = E.filter((p) => p.day === d).map((e) =>
+          (e.stray || []).reduce((q, t) => {
+            const m = MEALS.map(([x]) => x).find((x) => !q[x] && (A.get(q.k) || []).some((p) => p[x] === t));
+            if (!m) return q;
+            met.push({ nm: q.nm, k: q.k, m, t });
+            return { ...q, [m]: t, early: { ...q.early, [m]: t }, stray: q.stray.filter((x) => x !== t) };
+          }, e),
+        ),
+        B = group(Ed),
         Bd = [...B.values()].flat(),
         /* приёма нет ни у нас, ни в выгрузке за этот день: сравнивать нечего, об этом не говорим. Так в Permanent и Kerege с ночным обедом */
         off = [...(f.off || []).filter((m) => !B.size || Bd.some((p) => p[m])), ...(Bd.some((p) => p.nl) && !f.rows.some((p) => p.nl) ? ['nl'] : [])],
@@ -571,7 +589,7 @@
       }
       for (const k of alone) if (!found.has(k)) on.forEach((m) => extraOf(B.get(k), m, times1(B.get(k), m), []));
       const ctl = { was, now, gone: was - now, seen, twice, fresh, same, stray: loose(Bd) || loose(f.rows), diff: was - now - seen - twice + fresh.length, head: f.was != null && !off.length && f.was !== was ? f.was : null };
-      out.push({ d, ctl, off, mute, a: A.size - mute.length, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
+      out.push({ d, ctl, met, off, mute, a: A.size - mute.length, b: B.size - hush.size, hush: hush.size, lost, part, twin, extra, dup: [...B].filter(([k, L]) => L.length > 1 && (A.get(k)?.length || 0) < L.length).length, sum: s(lost), whole: !B.size });
     }
     const noFile = [...inB].filter((d) => !days[d]).sort();
     /* по людям: кто пропадает и в какие дни */

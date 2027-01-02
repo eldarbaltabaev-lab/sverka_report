@@ -236,6 +236,9 @@
     h.push(...S.log.map(([c, t]) => `<div class="note ${c}">${esc(t)}</div>`));
     const bad = [...Object.values(S.own), ...S.site].flatMap((f) => [...(f.notes || []), ...f.bad].map((x) => `<b>${esc(f.name)}, строка ${x.row}</b>${x.nm ? ': ' + esc(x.nm) : ''}, ${esc(x.why)}`));
     if (bad.length) h.push(`<div class="note"><b>Строки с неточностями: ${bad.length}.</b> Люди с неверной датой всё равно учтены в дне своего файла.${ul(bad)}</div>`);
+    /* из «Сводки» городка берём не все листы: остальные называем */
+    const book = new Map(Object.values(S.own).filter((f) => f.skipped?.length).map((f) => [f.name, f.skipped]));
+    for (const [n, L] of book) h.push(`<div class="note inf book"><b>${esc(n)}:</b> взяты только листы с отчётами, «take away» и «ошибка выгрузки». Не читались: ${L.map((x) => `«${esc(x.trim())}»`).join(', ')}.</div>`);
     const add = Object.keys(S.own).sort().flatMap((d) => S.own[d].rows.filter((p) => p.src).map((p) => `${short(d)}: ${esc(p.nm)}, ${esc(p.o)}, лист «${esc(p.src)}»`));
     if (add.length) h.push(`<div class="note inf more"><details><summary>С других листов добавлено: ${add.length}. На первом листе этих людей нет, поэтому они тоже ищутся в выгрузке</summary><ul>${add.map((x) => `<li>${x}</li>`).join('')}</ul></details></div>`);
     const plus = Object.keys(S.own).sort().flatMap((d) => S.own[d].rows.filter((p) => p.add).map((p) => `${short(d)}: ${esc(p.nm)}, ${Object.entries(p.add).map(([m, n]) => `${Core.NAMES[m]} ${esc(p[m])}, лист «${esc(n)}»`).join('; ')}`));
@@ -249,7 +252,9 @@
       /* «Out of time» в выгрузке: сколько разложено и что не попало ни в один промежуток */
       const E = S.site.flatMap((f) => f.rows.filter((p) => p.day && f.take.has(p.day))),
         early = MEALS.map(([m]) => [m, E.filter((p) => p.early?.[m]).length]).filter(([, n]) => n),
-        stray = E.filter((p) => p.stray?.length);
+        met = R.days.flatMap((x) => (x.met || []).map((p) => ({ ...p, d: x.d }))),
+        stray = E.filter((p) => p.stray?.some((t) => !met.some((q) => q.d === p.day && q.k === p.k && q.t === t)));
+      if (met.length) h.push(`<div class="note inf met">Время из Out of time не подходит ни к одному приёму, но у нас записано то же самое до секунды, поэтому приём найден: ${met.map((p) => `${short(p.d)} ${esc(p.nm)} (${Core.NAMES[p.m]} ${p.t})`).join(', ')}.</div>`);
       if (early.length) h.push(`<div class="note inf early"><b>Из столбца Out of time разложено по приёмам:</b> ${early.map(([m, n]) => `${Core.NAMES[m]} ${n}`).join(', ')}.</div>`);
       if (stray.length) h.push(`<div class="note stray"><details><summary>В Out of time есть время, которое не подходит ни к одному приёму: ${stray.length}. Оно не учтено</summary><p>Раскладывается так: ${MEALS.map(([m]) => `${Core.NAMES[m]} ${Core.WHEN[m]}`).join(', ')}.</p>${ul(stray.map((p) => `${short(p.day)}: ${esc(p.nm)}, ${p.stray.join(', ')}`), 60)}</details></div>`);
       /* стейк считаем ужином и говорим об этом; незнакомые столбцы со временем называем */

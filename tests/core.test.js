@@ -280,7 +280,8 @@ for (const noDate of [false, true]) {
     C.compare({ '2026-12-05': mine }, [site(F.site([[5, [P(full[0], '', '12:00:01', '', '04:45:10'), P(full[1], '06:00:00', '', '', '11:20:33'), P(full[2], '', '12:10:00', '', '16:58:00'), P(full[3], '', '', '', '04:00:00, 12:00:00\n17:00:00'), P(full[4], '06:00:00', '', '', '15:45:00'), P(full[5], '', '', '', '4:30:00 AM / 4:30:00 PM'), P(full[6], '05:10:00', '', '', '04:50:00')]]], o))]).days[0];
   for (const outName of ['4.Out of time', 'Out of\nTime', 'OUT-OF-TIME']) {
     const r = run({ outName });
-    t('Out of time разложен по завтраку, обеду и ужину: ' + JSON.stringify(outName), !r.lost.length && !r.extra.length && r.part.map((p) => p.nm).join() === full[4] && r.part[0].d === '15:45:00' && r.part[0].stray.join() === '15:45:00', r.part);
+    t('Out of time разложен по завтраку, обеду и ужину: ' + JSON.stringify(outName), !r.lost.length && !r.extra.length && !r.part.length, r.part);
+    t('время между приёмами, но у нас та же секунда: приём найден и назван', r.met.length === 1 && r.met[0].nm === full[4] && r.met[0].m === 'd' && r.met[0].t === '15:45:00' && !r.ctl.diff && !r.ctl.stray, [r.met, r.ctl]);
   }
   const f = site(F.site([[5, [P('Aa Bb', '06:00:00', '', '', '04:50:00'), P('Cc Dd', '', '', '', 4.5 / 24), P('Ee Ff', '', '', '', '23:05:00')]]]));
   t('приём из своего столбца главнее, время числом читается, время вне промежутков названо', f.rows[0].b === '06:00:00' && !f.rows[0].early.b && f.rows[1].b === '04:30:00' && f.rows[1].early.b === '04:30:00' && f.rows[2].stray.join() === '23:05:00' && !f.rows[2].b && !f.rows[2].l && !f.rows[2].d, f.rows);
@@ -456,6 +457,19 @@ for (const noDate of [false, true]) {
   o = day({ 'Ошибка выгрузки': [HA, P(2, { [k * 2 - 2]: c[k] })] });
   x = go(o, A);
   t('одна и та же запись на двух листах: один приём, и об этом сказано', x.ctl.was === full && !x.ctl.twice && !x.ctl.diff && /уже записан на первом листе, посчитан один раз/.test(why(o)), [x.ctl, why(o)]);
+}
+/* «Сводка» городка: берём лист «MEALS SHEET REPORT», ручной Records и расчёты не читаем и говорим об этом */
+{
+  const wb = XL.read(F.own(5, F.PEOPLE).buffer, { type: 'buffer' }),
+    rep = XL.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: null }),
+    alien = rep.map((r, i) => (i > 1 && r[0] ? ['Ruchnoi Vvod', ...r.slice(1)] : r)),
+    H = ['Full Name', 'Organization', 'Department', 'Costcode', 'Date', 'Nb Meals', 'Breakfast', 'Lunch', 'Dinner', 'комментарий'],
+    L = ['Zlata Zaglushkina', 'TOO OBRAZEC', 'SECURITY', '03-1-02-00007-25', '05.12.2026', 1, '06:10:00', null, null, 'Take away'],
+    f = C.read(F.book({ 'Meals Overview': alien, 'MEALS SHEET REСORDS': alien, 'Проверка Report': alien, 'MEALS SHEET REPORT': rep, Calculator: alien, 'Ошибка выгрузки': [H, L], 'TAKEAWAY ': [H.slice(0, 7), [...F.PEOPLE[0].slice(0, 4), '05.12.2026', 1, '06:59:59']] }), 'Сводка.xlsx'),
+    o = C.ours(f)[0];
+  t('из «Сводки» взяты только отчёты, take away и ошибка выгрузки', f.rows.length === F.PEOPLE.length && !o.rows.some((p) => p.nm === 'Ruchnoi Vvod') && [...new Set(f.more.map((p) => p.src))].join() === 'Ошибка выгрузки,TAKEAWAY ' && o.rows.some((p) => p.nm === 'Zlata Zaglushkina' && p.b === '06:10:00'), [f.rows.length, f.more]);
+  t('остальные листы названы', f.skipped.join() === 'Meals Overview,MEALS SHEET REСORDS,Проверка Report,Calculator', f.skipped);
+  t('в обычном отчёте дня читаются все листы', !own(F.own(5, F.PEOPLE, { side: { Лист1: [L] } })).skipped.length && own(F.own(5, F.PEOPLE, { side: { Лист1: [L.slice(0, 6).concat(['06:10:00'])] } })).more.length === 1);
 }
 /* весь месяц одним файлом: «Grand Total» сверяется за каждый день */
 {

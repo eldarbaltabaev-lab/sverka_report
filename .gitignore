@@ -2,5 +2,8 @@
 *.xlsx
 *.xls
 *.xlsm
+*.docx
+*.doc
+*.pdf
 node_modules/
 one.html
